@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<
 
   render() {
     if (this.state.hasError) {
-      let friendlyMsg = 'تعذر إتمام العملية بسبب خطأ في البيانات أو الصلاحيات.';
+      let friendlyMsg = 'حدث خطأ غير متوقع أثناء تحميل الصفحة. يرجى إعادة التحميل.';
       try {
         const parsed = JSON.parse(this.state.message) as {
           error?: string;
@@ -54,13 +54,24 @@ export class ErrorBoundary extends Component<
               تنبيه في تشغيل النظام
             </h1>
             <p className="text-sm leading-relaxed text-zinc-600">{friendlyMsg}</p>
-            <button
-              type="button"
-              onClick={() => this.setState({ hasError: false, message: '' })}
-              className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 transition-colors"
-            >
-              إعادة المحاولة
-            </button>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-sm font-semibold text-zinc-800 hover:bg-zinc-50 transition-colors"
+              >
+                إعادة المحاولة
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (typeof window !== 'undefined') window.location.reload();
+                }}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-900 px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-700 transition-colors"
+              >
+                تحديث الصفحة
+              </button>
+            </div>
           </div>
         </div>
       );

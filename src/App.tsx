@@ -69,6 +69,14 @@ interface ParsedRouteState {
   productId: string;
 }
 
+function safeDecode(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
 function parseLocationState(): ParsedRouteState {
   if (typeof window === 'undefined') {
     return {
@@ -104,11 +112,11 @@ function parseLocationState(): ParsedRouteState {
     return { page: 'shop', category: 'all', searchQuery: q, productId: 'p-brass-pendant' };
   }
   if (path.startsWith('/shop/')) {
-    const cat = decodeURIComponent(path.slice('/shop/'.length));
+    const cat = safeDecode(path.slice('/shop/'.length));
     return { page: 'shop', category: cat || 'all', searchQuery: q, productId: 'p-brass-pendant' };
   }
   if (path.startsWith('/product/')) {
-    const id = decodeURIComponent(path.slice('/product/'.length));
+    const id = safeDecode(path.slice('/product/'.length));
     return {
       page: 'product',
       category: 'all',
