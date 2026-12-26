@@ -329,62 +329,83 @@ export function FloatingAiChat({
       : localFallback),
   ];
 
-  // Dynamic mobile viewport tracking so Messenger/Android/iOS keyboard never crushes or covers the chat
-  const [mobileViewport, setMobileViewport] = useState<{
-    height: number;
-    offsetTop: number;
+  // Track mobile keyboard offset via visualViewport so the floating card sits flush on top of the keyboard with zero gap
+  const [mobileLayout, setMobileLayout] = useState<{
+    bottom: number;
+    maxHeight: number;
+    keyboardOpen: boolean;
   } | null>(null);
+  const [isInputFocused, setIsInputFocused] = useState(false);
+  const baselineHeightRef = useRef<number>(0);
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') {
-      setMobileViewport(null);
+      setMobileLayout(null);
+      setIsInputFocused(false);
+      baselineHeightRef.current = 0;
       return;
     }
 
     const isMobile = () => window.innerWidth < 640;
 
-    const prevOverflow = document.body.style.overflow;
-    if (isMobile()) {
-      document.body.style.overflow = 'hidden';
-    }
-
-    const updateViewport = () => {
+    const updateLayout = () => {
       if (!isMobile()) {
-        setMobileViewport(null);
+        setMobileLayout(null);
         return;
       }
+
       const vv = window.visualViewport;
-      if (vv) {
-        setMobileViewport({
-          height: Math.round(vv.height),
-          offsetTop: Math.round(vv.offsetTop),
+      const visibleHeight = vv ? vv.height : window.innerHeight;
+      const offsetTop = vv ? vv.offsetTop : 0;
+
+      // Capture the tallest visible height seen (when keyboard is closed)
+      const currentFull = Math.max(window.innerHeight, visibleHeight);
+      if (baselineHeightRef.current === 0 || currentFull > baselineHeightRef.current) {
+        baselineHeightRef.current = currentFull;
+      }
+
+      // Distance from bottom of layout viewport to top of the keyboard
+      const viewportInset = vv
+        ? Math.max(0, Math.round(window.innerHeight - (visibleHeight + offsetTop)))
+        : 0;
+      const heightDrop = baselineHeightRef.current - visibleHeight;
+      const keyboardOpen =
+        isInputFocused || viewportInset > 80 || heightDrop > 120;
+
+      if (keyboardOpen) {
+        // Sit flush directly on top of the keyboard (zero gap)
+        setMobileLayout({
+          bottom: viewportInset,
+          maxHeight: Math.max(220, Math.round(visibleHeight - 10)),
+          keyboardOpen: true,
         });
       } else {
-        setMobileViewport({
-          height: window.innerHeight,
-          offsetTop: 0,
+        // Keyboard closed: clear the mobile bottom nav bar cleanly
+        setMobileLayout({
+          bottom: 74,
+          maxHeight: Math.max(300, Math.min(480, Math.round(visibleHeight - 96))),
+          keyboardOpen: false,
         });
       }
     };
 
-    updateViewport();
-    window.addEventListener('resize', updateViewport);
-    window.visualViewport?.addEventListener('resize', updateViewport);
-    window.visualViewport?.addEventListener('scroll', updateViewport);
+    updateLayout();
+    window.addEventListener('resize', updateLayout);
+    window.visualViewport?.addEventListener('resize', updateLayout);
+    window.visualViewport?.addEventListener('scroll', updateLayout);
 
     return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener('resize', updateViewport);
-      window.visualViewport?.removeEventListener('resize', updateViewport);
-      window.visualViewport?.removeEventListener('scroll', updateViewport);
+      window.removeEventListener('resize', updateLayout);
+      window.visualViewport?.removeEventListener('resize', updateLayout);
+      window.visualViewport?.removeEventListener('scroll', updateLayout);
     };
-  }, [isOpen]);
+  }, [isOpen, isInputFocused]);
 
   useEffect(() => {
     if (isOpen) {
       setHasNewAdminReply(false);
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-      // Auto-focus only on desktop so mobile keyboard does not immediately cover the welcome view
+      // Auto-focus only on desktop so mobile keyboard does not immediately jump up
       if (typeof window !== 'undefined' && window.innerWidth >= 640) {
         window.setTimeout(() => inputRef.current?.focus(), 120);
       }
@@ -596,17 +617,18 @@ export function FloatingAiChat({
         <section
           aria-label={`مساعد ${storeSettings.storeName} الذكي`}
           style={
-            mobileViewport
+            mobileLayout
               ? {
-                  height: `${mobileViewport.height}px`,
-                  top: `${mobileViewport.offsetTop}px`,
+                  bottom: `${mobileLayout.bottom}px`,
+                  maxHeight: `${mobileLayout.maxHeight}px`,
+                  height: `${Math.min(480, mobileLayout.maxHeight)}px`,
                 }
               : undefined
           }
-          className="fixed inset-x-0 top-0 bottom-0 z-50 flex flex-col overflow-hidden bg-white sm:inset-auto sm:bottom-20 sm:right-5 sm:z-40 sm:h-[500px] sm:max-h-[calc(100vh-7rem)] sm:w-[375px] sm:rounded-2xl sm:border sm:border-zinc-200 sm:shadow-2xl"
+          className="fixed bottom-[74px] right-3 left-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl sm:left-auto sm:bottom-20 sm:right-5 sm:z-40 sm:h-[500px] sm:max-h-[calc(100vh-7rem)] sm:w-[375px]"
         >
           {/* Header */}
-          <div className="shrink-0 flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 text-white pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-3">
+          <div className="shrink-0 flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 text-white">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${
@@ -759,7 +781,7 @@ export function FloatingAiChat({
           {/* Input Form */}
           <form
             onSubmit={handleSubmit}
-            className="shrink-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-2.5"
+            className="shrink-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
           >
             <input
               ref={inputRef}
@@ -767,9 +789,13 @@ export function FloatingAiChat({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onFocus={() => {
+                setIsInputFocused(true);
                 window.setTimeout(() => {
                   scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
                 }, 260);
+              }}
+              onBlur={() => {
+                window.setTimeout(() => setIsInputFocused(false), 120);
               }}
               placeholder={
                 sessionMode === 'admin'
@@ -781,7 +807,7 @@ export function FloatingAiChat({
               maxLength={800}
               disabled={loading || sessionMode === 'closed'}
               aria-label="اكتب سؤالك للمساعد الذكي"
-              className="h-11 sm:h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none disabled:opacity-60"
+              className="h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
