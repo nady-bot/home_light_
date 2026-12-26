@@ -202,7 +202,7 @@ export function ProductDetailPage({
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-10 pb-28 sm:pb-16 space-y-14">
+    <div className="mx-auto max-w-[1200px] px-3 sm:px-6 py-5 sm:py-10 pb-28 sm:pb-16 space-y-8 sm:space-y-14">
       {/* Breadcrumb & Share Actions */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-500">
@@ -587,7 +587,7 @@ export function ProductDetailPage({
               onChange={(e) => setReviewAuthor(e.target.value)}
               placeholder="مثال: أحمد علي"
               maxLength={80}
-              className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-sm font-normal text-zinc-900 focus:border-amber-700 focus:outline-none"
+              className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-sm font-normal text-zinc-900 focus:border-amber-700 focus:outline-none"
             />
           </label>
 
@@ -623,7 +623,7 @@ export function ProductDetailPage({
               rows={3}
               maxLength={600}
               placeholder="شارك تجربتك مع الجودة والإضاءة والتوصيل..."
-              className="w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] p-3 text-sm font-normal text-zinc-900 focus:border-amber-700 focus:outline-none"
+              className="w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] p-3 text-base sm:text-sm font-normal text-zinc-900 focus:border-amber-700 focus:outline-none"
             />
           </label>
 
@@ -655,7 +655,7 @@ export function ProductDetailPage({
           <h2 className="font-display text-2xl font-bold text-zinc-950">
             منتجات مشابهة قد تهمك
           </h2>
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
             {relatedProducts.map((rel) => (
               <ProductCard
                 key={rel.id}
@@ -672,24 +672,36 @@ export function ProductDetailPage({
       )}
 
       {/* Compact Sticky Mobile Buy Bar */}
-      <div className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-between gap-4 border-t border-zinc-200 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:hidden">
-        <div className="min-w-0">
-          <p className="truncate text-xs font-medium text-zinc-700">
+      <div className="fixed bottom-0 inset-x-0 z-30 flex items-center justify-between gap-2.5 border-t border-zinc-200 bg-white/95 px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden">
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[11px] font-medium text-zinc-700">
             {product.name}
           </p>
           <p className="text-sm font-bold text-zinc-950 tabular-nums">
             {formatEGP(product.price)}
           </p>
         </div>
-        <button
-          type="button"
-          disabled={!isAvailable}
-          onClick={handleAdd}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white whitespace-nowrap shrink-0 disabled:opacity-50"
-        >
-          <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-          <span>{isAvailable ? 'أضف للسلة' : 'غير متوفر'}</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <a
+            href={whatsappInquiryUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => trackStoreMetric('whatsappClicks')}
+            aria-label={`استفسر عن ${product.name} عبر واتساب`}
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 active:scale-95"
+          >
+            <MessageCircle className="h-[18px] w-[18px]" aria-hidden="true" />
+          </a>
+          <button
+            type="button"
+            disabled={!isAvailable}
+            onClick={handleAdd}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-xs font-semibold text-white active:scale-[0.98] whitespace-nowrap shrink-0 disabled:opacity-50"
+          >
+            <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{isAvailable ? 'أضف للسلة' : 'غير متوفر'}</span>
+          </button>
+        </div>
       </div>
     </div>
   );

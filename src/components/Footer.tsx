@@ -15,9 +15,9 @@ interface FooterProps {
 export function Footer({ categories, storeSettings, onNavigate }: FooterProps) {
   return (
     <footer className="border-t border-zinc-200 bg-[#F2F1ED] text-zinc-700">
-      <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-12">
-        <div className="grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="space-y-3">
+      <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-8 sm:py-12">
+        <div className="grid grid-cols-2 gap-6 sm:gap-10 lg:grid-cols-4">
+          <div className="col-span-2 sm:col-span-1 space-y-2.5 sm:space-y-3">
             <span className="font-display text-xl font-bold text-zinc-950">
               {storeSettings.storeName}
             </span>
@@ -95,7 +95,7 @@ export function Footer({ categories, storeSettings, onNavigate }: FooterProps) {
             </ul>
           </div>
 
-          <div className="space-y-3">
+          <div className="col-span-2 sm:col-span-1 space-y-2.5 sm:space-y-3">
             <h3 className="text-sm font-semibold text-zinc-950">خدمة العملاء</h3>
             <div className="space-y-2 text-sm text-zinc-600">
               <p>

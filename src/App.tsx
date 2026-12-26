@@ -47,6 +47,7 @@ import { TopBar } from './components/TopBar';
 import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { FloatingAiChat } from './components/FloatingAiChat';
+import { MobileBottomNav } from './components/MobileBottomNav';
 import { Footer } from './components/Footer';
 import { HomePage } from './pages/HomePage';
 import { ShopPage } from './pages/ShopPage';
@@ -667,9 +668,19 @@ export default function App() {
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
   const isDedicatedAdminView = isAdmin;
+  const showMobileBottomNav =
+    !isDedicatedAdminView &&
+    currentPage !== 'admin' &&
+    currentPage !== 'checkout' &&
+    currentPage !== 'product';
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col bg-[#FAFAF8] text-zinc-900">
+    <div
+      dir="rtl"
+      className={`min-h-screen flex flex-col bg-[#FAFAF8] text-zinc-900 ${
+        showMobileBottomNav ? 'pb-[calc(58px+env(safe-area-inset-bottom))] md:pb-0' : ''
+      }`}
+    >
       {!isDedicatedAdminView && (
         <TopBar
           currentPage={currentPage}
@@ -864,6 +875,15 @@ export default function App() {
               user={user}
               currentPage={currentPage}
               onNavigate={handleNavigate}
+            />
+          )}
+
+          {showMobileBottomNav && (
+            <MobileBottomNav
+              currentPage={currentPage}
+              cartCount={cartCount}
+              onNavigate={handleNavigate}
+              onOpenCart={() => setIsCartOpen(true)}
             />
           )}
         </>

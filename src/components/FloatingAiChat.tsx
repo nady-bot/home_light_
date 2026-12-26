@@ -28,7 +28,6 @@ import {
 } from '../data/storeData';
 import type { User } from '../lib/firebase';
 import {
-  generateAiSessionId,
   recordAiReplyInChat,
   recordVisitorMessageInChat,
   subscribeAiChatMessages,
@@ -37,11 +36,14 @@ import {
   type AiChatMode,
   type AiChatSender,
 } from '../lib/aiChatStore';
+import {
+  formatDeviceBadgeFromSessionId,
+  getCompactDeviceLabel,
+  getDeviceChatSessionId,
+} from '../lib/deviceIdentity';
 import { buildLiveStoreContext } from '../lib/storeContext';
 import { trackStoreMetric } from '../lib/siteAnalytics';
 import type { NavigateOptions, PageId } from '../types/navigation';
-
-const SESSION_STORAGE_KEY = 'homelite_ai_session_v1';
 
 interface FloatingAiChatProps {
   storeSettings: StoreSettings;
@@ -227,15 +229,6 @@ function renderSafeMessageContent(
   );
 }
 
-function readStoredSessionId(): string {
-  try {
-    const val = window.localStorage.getItem(SESSION_STORAGE_KEY) || '';
-    return val.length >= 20 ? val : '';
-  } catch {
-    return '';
-  }
-}
-
 export function FloatingAiChat({
   storeSettings,
   categories,
@@ -251,7 +244,9 @@ export function FloatingAiChat({
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [sessionId, setSessionId] = useState<string>(() => readStoredSessionId());
+  const [sessionId, setSessionId] = useState<string>(() =>
+    getDeviceChatSessionId()
+  );
   const [sessionMode, setSessionMode] = useState<AiChatMode>('ai');
   const [remoteMessages, setRemoteMessages] = useState<AiChatMessageDoc[]>([]);
   const [localFallback, setLocalFallback] = useState<LocalMessage[]>([]);
@@ -406,15 +401,11 @@ export function FloatingAiChat({
   };
 
   const ensureSessionId = (): string => {
-    if (sessionId && sessionId.length >= 20) return sessionId;
-    const nextId = generateAiSessionId();
-    setSessionId(nextId);
-    try {
-      window.localStorage.setItem(SESSION_STORAGE_KEY, nextId);
-    } catch {
-      // ignore storage errors
+    const stableId = getDeviceChatSessionId();
+    if (sessionId !== stableId) {
+      setSessionId(stableId);
     }
-    return nextId;
+    return stableId;
   };
 
   const sendMessage = async (rawText: string) => {
@@ -422,9 +413,13 @@ export function FloatingAiChat({
     if (!text || loading) return;
 
     const activeSessionId = ensureSessionId();
+    const deviceBadge = formatDeviceBadgeFromSessionId(activeSessionId);
+    const deviceLabel = getCompactDeviceLabel();
     const visitorName =
       user?.displayName?.trim() ||
-      (user?.email ? user.email.split('@')[0] : 'زائر');
+      (user?.email
+        ? user.email.split('@')[0]
+        : `زائر (${deviceLabel} · ${deviceBadge})`);
     const pageLabel =
       typeof window !== 'undefined'
         ? `${window.location.pathname}`
@@ -589,17 +584,10 @@ export function FloatingAiChat({
   };
 
   const handleResetChat = () => {
-    const newId = generateAiSessionId();
-    setSessionId(newId);
-    setRemoteMessages([]);
+    // Keep the exact same device-linked session so returning messages stay in one thread for Admin
     setLocalFallback([]);
-    setSessionMode('ai');
-    lastAdminCountRef.current = 0;
-    try {
-      window.localStorage.setItem(SESSION_STORAGE_KEY, newId);
-    } catch {
-      // ignore
-    }
+    setInput('');
+    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
@@ -807,14 +795,14 @@ export function FloatingAiChat({
         </section>
       )}
 
-      {/* Floating Right Launcher Button (hidden on mobile when chat sheet is open) */}
+      {/* Floating Right Launcher Button (sits above mobile bottom nav; hidden on mobile when chat sheet is open) */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
         aria-expanded={isOpen}
         aria-label={isOpen ? 'إغلاق المساعد الذكي' : 'افتح المساعد الذكي'}
         title={`مساعد ${storeSettings.storeName} الذكي`}
-        className={`fixed bottom-6 sm:bottom-5 right-5 z-30 h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
+        className={`fixed bottom-20 sm:bottom-5 right-4 sm:right-5 z-30 h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
           isOpen ? 'hidden sm:inline-flex' : 'inline-flex'
         } ${
           isOpen

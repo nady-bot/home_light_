@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowRight,
   Bot,
   CheckCircle2,
   Headset,
@@ -10,6 +11,7 @@ import {
   RefreshCw,
   Search,
   Send,
+  Smartphone,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ import {
   type AiChatMode,
   type AiChatSession,
 } from '../lib/aiChatStore';
+import { formatDeviceBadgeFromSessionId } from '../lib/deviceIdentity';
 
 interface AdminAiChatsPanelProps {
   sessions: AiChatSession[];
@@ -56,6 +59,7 @@ export function AdminAiChatsPanel({
   adminLabel,
 }: AdminAiChatsPanelProps) {
   const [selectedId, setSelectedId] = useState<string>('');
+  const [mobileShowThread, setMobileShowThread] = useState(false);
   const [messages, setMessages] = useState<AiChatMessageDoc[]>([]);
   const [loadingMsgs, setLoadingMsgs] = useState(false);
   const [replyText, setReplyText] = useState('');
@@ -148,7 +152,8 @@ export function AdminAiChatsPanel({
       if (filterMode === 'closed' && s.mode !== 'closed') return false;
       if (filterMode === 'error' && !s.aiError) return false;
       if (q) {
-        const hay = `${s.visitorName} ${s.visitorEmail} ${s.visitorPhone} ${s.lastMessage} ${s.currentPage}`.toLowerCase();
+        const devBadge = formatDeviceBadgeFromSessionId(s.id).toLowerCase();
+        const hay = `${s.visitorName} ${s.visitorEmail} ${s.visitorPhone} ${s.lastMessage} ${s.currentPage} ${devBadge}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -320,7 +325,11 @@ export function AdminAiChatsPanel({
       {/* Main Split Inbox */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Sessions List */}
-        <aside className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white overflow-hidden flex flex-col max-h-[680px]">
+        <aside
+          className={`lg:col-span-5 rounded-2xl border border-zinc-200 bg-white overflow-hidden flex-col max-h-[680px] ${
+            mobileShowThread ? 'hidden lg:flex' : 'flex'
+          }`}
+        >
           <div className="p-3.5 border-b border-zinc-100 space-y-2.5">
             <div className="relative">
               <Search className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400" />
@@ -372,7 +381,10 @@ export function AdminAiChatsPanel({
                   <button
                     key={sess.id}
                     type="button"
-                    onClick={() => setSelectedId(sess.id)}
+                    onClick={() => {
+                      setSelectedId(sess.id);
+                      setMobileShowThread(true);
+                    }}
                     className={`w-full text-right p-3.5 space-y-1.5 transition-colors ${
                       isSelected ? 'bg-amber-50/70' : 'hover:bg-zinc-50'
                     }`}
@@ -413,6 +425,13 @@ export function AdminAiChatsPanel({
 
                     <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
                       <span
+                        className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono font-semibold text-zinc-700"
+                        dir="ltr"
+                      >
+                        <Smartphone className="h-2.5 w-2.5" />
+                        {formatDeviceBadgeFromSessionId(sess.id)}
+                      </span>
+                      <span
                         className={`rounded-md px-1.5 py-0.5 font-semibold ${
                           sess.mode === 'admin'
                             ? 'bg-emerald-100 text-emerald-800'
@@ -444,7 +463,11 @@ export function AdminAiChatsPanel({
         </aside>
 
         {/* Conversation Thread */}
-        <section className="lg:col-span-7 rounded-2xl border border-zinc-200 bg-white overflow-hidden flex flex-col h-[680px]">
+        <section
+          className={`lg:col-span-7 rounded-2xl border border-zinc-200 bg-white overflow-hidden flex-col h-[78vh] max-h-[680px] ${
+            mobileShowThread ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           {!selectedSession ? (
             <div className="flex-1 flex flex-col items-center justify-center p-8 text-center text-sm text-zinc-500 space-y-2">
               <MessageSquareText className="h-10 w-10 text-zinc-300" />
@@ -456,8 +479,23 @@ export function AdminAiChatsPanel({
               <div className="border-b border-zinc-200 bg-zinc-50 p-4 space-y-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0 space-y-0.5">
-                    <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2">
+                    <h3 className="text-sm font-bold text-zinc-950 flex items-center gap-2 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setMobileShowThread(false)}
+                        aria-label="العودة للقائمة"
+                        className="inline-flex lg:hidden h-8 w-8 items-center justify-center rounded-lg border border-zinc-300 bg-white text-zinc-700"
+                      >
+                        <ArrowRight className="h-4 w-4" />
+                      </button>
                       <span>{selectedSession.visitorName}</span>
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md bg-zinc-200/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-zinc-800"
+                        dir="ltr"
+                      >
+                        <Smartphone className="h-3 w-3" />
+                        {formatDeviceBadgeFromSessionId(selectedSession.id)}
+                      </span>
                       <span
                         className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
                           selectedSession.mode === 'admin'

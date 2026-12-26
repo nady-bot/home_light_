@@ -64,6 +64,7 @@ import {
   type AiChatSession,
 } from '../lib/aiChatStore';
 import { AdminAiChatsPanel } from '../components/AdminAiChatsPanel';
+import { FloatingAdminChat } from '../components/FloatingAdminChat';
 import { AdminAnalyticsPanel } from '../components/AdminAnalyticsPanel';
 import {
   subscribeDailyAnalytics,
@@ -5429,6 +5430,13 @@ export function AdminPage({
           </div>
         </div>
       )}
+
+      {/* Floating Mobile-First Admin Chat Inbox (accessible from any tab in /adminEsaf) */}
+      <FloatingAdminChat
+        sessions={aiChats}
+        storeName={storeSettings.storeName}
+        adminLabel={user?.displayName || `إدارة ${storeSettings.storeName}`}
+      />
     </div>
   );
 }

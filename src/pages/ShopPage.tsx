@@ -90,17 +90,17 @@ export function ShopPage({
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 sm:px-6 py-10 space-y-8">
+    <div className="mx-auto max-w-[1200px] px-3 sm:px-6 py-5 sm:py-10 space-y-5 sm:space-y-8">
       {/* Header */}
-      <div className="space-y-2 border-b border-zinc-200 pb-6">
-        <p className="text-xs font-medium text-zinc-500">
+      <div className="space-y-1.5 sm:space-y-2 border-b border-zinc-200 pb-4 sm:pb-6">
+        <p className="text-[11px] sm:text-xs font-medium text-zinc-500">
           الرئيسية / المتجر الكامل
         </p>
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <h1 className="font-display text-3xl font-bold text-zinc-950">
+        <div className="flex flex-col gap-1.5 sm:gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
             كتالوج الأدوات الكهربائية والإضاءة
           </h1>
-          <p className="text-sm text-zinc-600 tabular-nums">
+          <p className="text-xs sm:text-sm text-zinc-600 tabular-nums">
             يعرض <strong className="text-zinc-950">{visibleProducts.length}</strong> من أصل{' '}
             {filteredProducts.length} منتج
           </p>
@@ -108,8 +108,8 @@ export function ShopPage({
       </div>
 
       {/* Category Segmented Tabs + Search & Sort Toolbar */}
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200 bg-[#F2F1ED] p-1.5">
+      <div className="space-y-3 sm:space-y-4">
+        <div className="flex flex-nowrap overflow-x-auto no-scrollbar sm:flex-wrap items-center gap-1.5 rounded-xl border border-zinc-200 bg-[#F2F1ED] p-1.5 snap-x">
           <button
             type="button"
             onClick={() => setSelectedCategory('all')}
@@ -149,11 +149,11 @@ export function ShopPage({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="ابحث بالاسم أو الكود (مثل HL-LT-101)..."
               aria-label="بحث في الكتالوج"
-              className="h-11 w-full rounded-lg border border-zinc-300 bg-white pr-10 pl-4 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none"
+              className="h-11 w-full rounded-lg border border-zinc-300 bg-white pr-10 pl-4 text-base sm:text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none"
             />
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <label className="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-zinc-300 bg-white px-3.5 py-2 text-xs font-medium text-zinc-800">
               <input
                 type="checkbox"
@@ -211,7 +211,7 @@ export function ShopPage({
         </div>
       ) : (
         <div className="space-y-8">
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-3">
             {visibleProducts.map((product) => (
               <ProductCard
                 key={product.id}

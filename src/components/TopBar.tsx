@@ -105,27 +105,27 @@ export function TopBar({
 
   return (
     <header className="sticky top-0 z-40 border-b border-zinc-200 bg-[#FAFAF8]/95 backdrop-blur-md">
-      {/* Editable Announcement Bar from /admin */}
+      {/* Editable Announcement Bar from /adminEsaf */}
       {storeSettings.announcementEnabled &&
         storeSettings.announcementText.trim() &&
         currentPage !== 'admin' && (
-          <div className="bg-zinc-900 px-4 py-2 text-center text-[11px] sm:text-xs font-medium text-amber-100">
+          <div className="bg-zinc-900 px-3 py-1.5 text-center text-[11px] sm:text-xs font-medium text-amber-100">
             <button
               type="button"
               onClick={handleAnnouncementClick}
-              className="hover:underline underline-offset-4"
+              className="block w-full truncate hover:underline underline-offset-4"
             >
               {storeSettings.announcementText}
             </button>
           </div>
         )}
 
-      <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-3 sm:gap-6 px-4 sm:px-6 h-16">
+      <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-2 sm:gap-6 px-3 sm:px-6 h-14 sm:h-16">
         {/* Brand Wordmark */}
         <button
           type="button"
           onClick={() => handleLinkClick('home')}
-          className="font-display text-xl font-bold tracking-tight text-zinc-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 rounded"
+          className="font-display text-lg sm:text-xl font-bold tracking-tight text-zinc-900 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 rounded"
         >
           {storeSettings.storeName}
         </button>
@@ -157,12 +157,12 @@ export function TopBar({
         </nav>
 
         {/* Right Actions: Quick Search + Wishlist + Cart + Mobile Menu */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={() => setSearchOpen((prev) => !prev)}
             aria-label="بحث سريع في المتجر"
-            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+            className="inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
           >
             <Search className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -171,14 +171,14 @@ export function TopBar({
             type="button"
             onClick={onOpenWishlist}
             aria-label={`المفضلة (${wishlistCount})`}
-            className="relative inline-flex h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+            className="relative inline-flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-700 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
           >
             <Heart
               className={`h-4 w-4 ${wishlistCount > 0 ? 'fill-amber-700 text-amber-700' : ''}`}
               aria-hidden="true"
             />
             {wishlistCount > 0 && (
-              <span className="absolute -top-1.5 -left-1.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-700 px-1 text-[10px] font-bold text-white tabular-nums">
+              <span className="absolute -top-1 -left-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-700 px-1 text-[10px] font-bold text-white tabular-nums">
                 {wishlistCount}
               </span>
             )}
@@ -269,7 +269,8 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenCart}
-            className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-zinc-900 px-3.5 sm:px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+            aria-label={`السلة (${cartCount})`}
+            className="inline-flex h-9 sm:min-h-[40px] items-center gap-1.5 sm:gap-2 rounded-lg bg-zinc-900 px-2.5 sm:px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-zinc-800 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
           >
             <ShoppingBag className="h-4 w-4 text-amber-400" aria-hidden="true" />
             <span className="hidden sm:inline">السلة</span>
@@ -281,7 +282,7 @@ export function TopBar({
             onClick={() => setMobileMenuOpen((prev) => !prev)}
             aria-label={mobileMenuOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
             aria-expanded={mobileMenuOpen}
-            className="inline-flex md:hidden h-10 w-10 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+            className="inline-flex md:hidden h-9 w-9 items-center justify-center rounded-lg border border-zinc-200 bg-white text-zinc-800 transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
           >
             {mobileMenuOpen ? (
               <X className="h-5 w-5" aria-hidden="true" />
@@ -311,7 +312,7 @@ export function TopBar({
                 onChange={(e) => setQuickQuery(e.target.value)}
                 placeholder="ابحث باسم المنتج أو الكود أو القسم..."
                 aria-label="بحث سريع في المتجر"
-                className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] pr-9 pl-3 text-sm text-zinc-900 focus:border-amber-700 focus:outline-none"
+                className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] pr-9 pl-3 text-base sm:text-sm text-zinc-900 focus:border-amber-700 focus:outline-none"
               />
             </div>
             <button
