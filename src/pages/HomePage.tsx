@@ -1,0 +1,351 @@
+import {
+  ArrowLeft,
+  ChevronDown,
+  CreditCard,
+  Search,
+  ShieldCheck,
+  Truck,
+  Wrench,
+} from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import {
+  HERO_IMAGE,
+  SHOWROOM_IMAGE,
+  STORE_FAQS,
+  formatEGP,
+  type CategoryInfo,
+  type Product,
+  type StoreSettings,
+} from '../data/storeData';
+import type { NavigateOptions, PageId } from '../types/navigation';
+import { ProductCard } from '../components/ProductCard';
+
+interface HomePageProps {
+  categories: CategoryInfo[];
+  products: Product[];
+  wishlist: string[];
+  storeSettings: StoreSettings;
+  onToggleWishlist: (productId: string) => void;
+  onNavigate: (page: PageId, options?: NavigateOptions) => void;
+  onQuickAdd: (product: Product) => void;
+}
+
+export function HomePage({
+  categories,
+  products,
+  wishlist,
+  storeSettings,
+  onToggleWishlist,
+  onNavigate,
+  onQuickAdd,
+}: HomePageProps) {
+  const [heroSearch, setHeroSearch] = useState('');
+  const [heroImgError, setHeroImgError] = useState(false);
+  const [showroomImgError, setShowroomImgError] = useState(false);
+  const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
+
+  const featuredProducts = products.filter((p) => p.featured).slice(0, 6);
+  const heroImageSrc = storeSettings.heroImage?.trim() || HERO_IMAGE;
+
+  const handleSearchSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    onNavigate('shop', { category: 'all', searchQuery: heroSearch.trim() });
+  };
+
+  return (
+    <div className="space-y-16 pb-16">
+      {/* 1. Storefront Hero Split + 4-Column Trust Strip */}
+      <section className="mx-auto max-w-[1200px] px-4 sm:px-6 pt-8 sm:pt-12 space-y-8">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-12 lg:items-stretch">
+          <div className="lg:col-span-6 flex flex-col justify-between gap-8 py-2">
+            <div className="space-y-5">
+              <p className="text-xs font-medium text-amber-800">
+                {storeSettings.storeName} · {storeSettings.tagline}
+              </p>
+              <h1 className="font-display text-3xl sm:text-4xl lg:text-[2.75rem] font-bold leading-[1.2] tracking-tight text-zinc-950 [text-wrap:balance]">
+                {storeSettings.heroTitle}
+              </h1>
+              <p className="max-w-xl text-base leading-relaxed text-zinc-600">
+                {storeSettings.heroSubtitle}
+              </p>
+
+              <form
+                onSubmit={handleSearchSubmit}
+                className="flex flex-col sm:flex-row gap-2.5 pt-1 max-w-lg"
+              >
+                <div className="relative flex-1">
+                  <Search
+                    className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={heroSearch}
+                    onChange={(e) => setHeroSearch(e.target.value)}
+                    placeholder="ابحث عن سبوت، ثريا، دريل، مثبت جهد..."
+                    aria-label="ابحث في منتجات هوم لايت"
+                    className="h-11 w-full rounded-lg border border-zinc-300 bg-white pr-10 pl-4 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-900 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-700 whitespace-nowrap shrink-0"
+                >
+                  بحث في المتجر
+                </button>
+              </form>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('shop', { category: 'all' })}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-amber-700 px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-amber-800 whitespace-nowrap shrink-0"
+              >
+                <span>تصفح المتجر</span>
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onNavigate('packages')}
+                className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-zinc-300 bg-white px-6 py-2.5 text-sm font-semibold text-zinc-900 transition-colors hover:border-zinc-400 hover:bg-zinc-50 whitespace-nowrap shrink-0"
+              >
+                <span>باقات تجهيز البيت</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="h-full min-h-[280px] overflow-hidden rounded-2xl border border-zinc-200 bg-[#F2F1ED]">
+              {heroImgError ? (
+                <div className="flex h-full w-full items-center justify-center p-8 text-center text-sm text-zinc-600">
+                  إضاءة معمارية وأجهزة منزلية حديثة من هوم لايت
+                </div>
+              ) : (
+                <img
+                  src={heroImageSrc}
+                  alt={`واجهة ${storeSettings.storeName} للإضاءة المعمارية والأجهزة المنزلية`}
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgError(true)}
+                  className="aspect-video w-full object-cover lg:aspect-auto lg:h-full"
+                />
+              )}
+            </div>
+          </div>
+        </div>
+
+        {/* 4-Column Trust Strip Below Hero */}
+        <div className="grid grid-cols-1 gap-4 border-y border-zinc-200 py-6 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="flex items-start gap-3">
+            <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950">ضمان استبدال معتمد</h2>
+              <p className="mt-0.5 text-xs text-zinc-600">حتى 5 سنوات على المفاتيح و3 سنوات للإضاءة</p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <Truck className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950">شحن لجميع المحافظات</h2>
+              <p className="mt-0.5 text-xs text-zinc-600 tabular-nums">
+                توصيل مجاني للطلبات فوق {formatEGP(storeSettings.freeShippingThreshold)}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <Wrench className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950">معاينة وتركيب احترافي</h2>
+              <p className="mt-0.5 text-xs text-zinc-600">فريق مهندسين وفنيين لتوزيع الإضاءة والأحمال</p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3">
+            <CreditCard className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" aria-hidden="true" />
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-950">مرونة كاملة في السداد</h2>
+              <p className="mt-0.5 text-xs text-zinc-600">الدفع عند الاستلام أو بالبطاقة البنكية</p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Categories Grid */}
+      <section className="mx-auto max-w-[1200px] px-4 sm:px-6 space-y-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-medium text-zinc-500">الأقسام الرئيسية</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
+              تصفح حسب احتياج منزلك
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('shop', { category: 'all' })}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-800 hover:text-amber-900 whitespace-nowrap shrink-0"
+          >
+            <span>عرض كل الأقسام</span>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {categories.map((category) => (
+            <button
+              key={category.id}
+              type="button"
+              onClick={() => onNavigate('shop', { category: category.id })}
+              className="group text-right overflow-hidden rounded-xl border border-zinc-200 bg-white transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700"
+            >
+              <div className="aspect-[4/3] w-full overflow-hidden bg-[#F2F1ED]">
+                <img
+                  src={category.image}
+                  alt={category.alt}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+                />
+              </div>
+              <div className="p-4 space-y-1">
+                <h3 className="font-display text-base font-bold text-zinc-950 group-hover:text-amber-800 transition-colors">
+                  {category.name}
+                </h3>
+                <p className="text-xs leading-relaxed text-zinc-600">
+                  {category.subtitle}
+                </p>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
+      {/* 3. Featured Collection (3 Columns Desktop / 2 Tablet / 1 Mobile) */}
+      <section className="mx-auto max-w-[1200px] px-4 sm:px-6 space-y-6">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-xs font-medium text-zinc-500">الأكثر اختياراً للبيوت الحديثة</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
+              مختارات هوم لايت المميزة
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('shop', { category: 'all' })}
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-amber-800 hover:text-amber-900 whitespace-nowrap shrink-0"
+          >
+            <span className="tabular-nums">المتجر الكامل ({products.length} منتج)</span>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {featuredProducts.map((product) => (
+            <ProductCard
+              key={product.id}
+              product={product}
+              isWishlisted={wishlist.includes(product.id)}
+              onToggleWishlist={onToggleWishlist}
+              onSelectProduct={(id) => onNavigate('product', { productId: id })}
+              onQuickAdd={onQuickAdd}
+            />
+          ))}
+        </div>
+      </section>
+
+      {/* 4. Showroom & Services Split Showcase */}
+      <section className="mx-auto max-w-[1200px] px-4 sm:px-6">
+        <div className="grid grid-cols-1 gap-8 overflow-hidden rounded-2xl border border-zinc-200 bg-white lg:grid-cols-12 lg:items-stretch">
+          <div className="lg:col-span-7 bg-[#F2F1ED]">
+            {showroomImgError ? (
+              <div className="flex h-full min-h-[260px] items-center justify-center p-8 text-sm text-zinc-600">
+                معرض هوم لايت للإضاءة الحديثة — البصراط - أول شارع المحطة
+              </div>
+            ) : (
+              <img
+                src={SHOWROOM_IMAGE}
+                alt="صالة عرض هوم لايت للإضاءة والأجهزة الكهربائية المنزلية"
+                referrerPolicy="no-referrer"
+                onError={() => setShowroomImgError(true)}
+                className="aspect-video w-full object-cover lg:aspect-auto lg:h-full"
+              />
+            )}
+          </div>
+
+          <div className="lg:col-span-5 flex flex-col justify-between gap-6 p-6 sm:p-10">
+            <div className="space-y-4">
+              <p className="text-xs font-medium text-amber-800">
+                استشارة وتنفيذ متكامل
+              </p>
+              <h2 className="font-display text-2xl sm:text-3xl font-bold leading-snug text-zinc-950 [text-wrap:balance]">
+                من مخطط الإضاءة حتى التركيب وتشغيل الأجهزة
+              </h2>
+              <p className="text-sm leading-relaxed text-zinc-600">
+                تبدأ راحتك باختيار الأحمال الصحيحة ودرجة الإضاءة المناسبة لكل
+                غرفة. احجز زيارة معاينة مع مهندسي هوم لايت أو زر أقرب صالة عرض
+                لتجربة المنتجات على الطبيعة قبل الشراء.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onNavigate('services')}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-zinc-900 px-5 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-amber-700 whitespace-nowrap shrink-0"
+              >
+                احجز خدمة معاينة أو تركيب
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('contact')}
+                className="inline-flex min-h-[44px] items-center justify-center rounded-lg border border-zinc-300 bg-white px-5 py-2.5 text-xs font-semibold text-zinc-900 transition-colors hover:bg-zinc-50 whitespace-nowrap shrink-0"
+              >
+                عناوين الفروع
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 5. Frequently Asked Questions (FAQ) */}
+      <section className="mx-auto max-w-[1200px] px-4 sm:px-6 space-y-6">
+        <div className="space-y-1">
+          <p className="text-xs font-medium text-zinc-500">إجابات سريعة</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-zinc-950">
+            الأسئلة الشائعة
+          </h2>
+        </div>
+
+        <div className="divide-y divide-zinc-200 overflow-hidden rounded-2xl border border-zinc-200 bg-white">
+          {STORE_FAQS.map((faq, idx) => {
+            const isOpen = openFaqIndex === idx;
+            return (
+              <div key={faq.question}>
+                <button
+                  type="button"
+                  onClick={() => setOpenFaqIndex(isOpen ? null : idx)}
+                  aria-expanded={isOpen}
+                  className="flex w-full items-center justify-between gap-4 px-6 py-4 text-right text-sm font-semibold text-zinc-950 hover:bg-zinc-50 transition-colors"
+                >
+                  <span>{faq.question}</span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-zinc-500 transition-transform duration-200 ${
+                      isOpen ? 'rotate-180 text-amber-700' : ''
+                    }`}
+                    aria-hidden="true"
+                  />
+                </button>
+                {isOpen && (
+                  <p className="px-6 pb-5 text-sm leading-relaxed text-zinc-600">
+                    {faq.answer}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+    </div>
+  );
+}

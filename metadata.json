@@ -1,0 +1,6 @@
+{
+  "name": "Karim Street Storyboard",
+  "description": "A 9-frame 3D animated educational film storyboard contact sheet set in an Egyptian neighborhood.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
