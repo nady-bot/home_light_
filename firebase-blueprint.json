@@ -798,6 +798,66 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "AiChatSession": {
+      "title": "AiChatSession",
+      "description": "Live visitor chat session monitored by admins with optional human takeover",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 20, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "visitorName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "visitorEmail": { "type": "string", "maxLength": 160 },
+        "visitorUid": { "type": "string", "maxLength": 128 },
+        "visitorPhone": { "type": "string", "maxLength": 30 },
+        "currentPage": { "type": "string", "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["ai", "admin", "closed"] },
+        "lastMessage": { "type": "string", "maxLength": 300 },
+        "lastSender": { "type": "string", "enum": ["user", "ai", "admin"] },
+        "messageCount": { "type": "number" },
+        "unreadForAdmin": { "type": "number" },
+        "aiError": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "visitorName",
+        "visitorEmail",
+        "visitorUid",
+        "visitorPhone",
+        "currentPage",
+        "mode",
+        "lastMessage",
+        "lastSender",
+        "messageCount",
+        "unreadForAdmin",
+        "aiError",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AiChatMessage": {
+      "title": "AiChatMessage",
+      "description": "Single message inside an AI/Admin live chat session",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 2, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sender": { "type": "string", "enum": ["user", "ai", "admin"] },
+        "senderLabel": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "content": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "model": { "type": "string", "maxLength": 80 },
+        "isError": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "sender",
+        "senderLabel",
+        "content",
+        "model",
+        "isError",
+        "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -868,6 +928,14 @@
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/ProductReview" },
       "description": "Moderated customer product reviews"
+    },
+    "/aiChats/{sessionId}": {
+      "schema": { "$ref": "#/entities/AiChatSession" },
+      "description": "Live AI chat sessions monitored by admins"
+    },
+    "/aiChats/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiChatMessage" },
+      "description": "Ordered chat messages between visitor, AI assistant, and admin"
     }
   }
 }

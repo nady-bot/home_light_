@@ -60,6 +60,11 @@ import {
   type User,
 } from '../lib/firebase';
 import {
+  subscribeAllAiChats,
+  type AiChatSession,
+} from '../lib/aiChatStore';
+import { AdminAiChatsPanel } from '../components/AdminAiChatsPanel';
+import {
   addAdminEmailGrant,
   addAdminGrant,
   checkCatalogSeeded,
@@ -146,6 +151,7 @@ type AdminTab =
   | 'packages'
   | 'orders'
   | 'bookings'
+  | 'aiChats'
   | 'reviews'
   | 'shipping'
   | 'operations'
@@ -301,6 +307,7 @@ export function AdminPage({
   const [orders, setOrders] = useState<FirestoreOrder[]>([]);
   const [bookings, setBookings] = useState<ServiceBookingRecord[]>([]);
   const [inquiries, setInquiries] = useState<ContactInquiryRecord[]>([]);
+  const [aiChats, setAiChats] = useState<AiChatSession[]>([]);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [coupons, setCoupons] = useState<CouponCode[]>([]);
   const [adminsList, setAdminsList] = useState<AdminRecord[]>([]);
@@ -312,6 +319,8 @@ export function AdminPage({
   const [liveSyncActive, setLiveSyncActive] = useState(false);
   const initialOrdersSeenRef = useRef(false);
   const knownOrderNumbersRef = useRef<Set<string>>(new Set());
+  const initialAiChatsSeenRef = useRef(false);
+  const knownAiUnreadRef = useRef<number>(0);
 
   // Store Settings draft
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(storeSettings);
@@ -494,9 +503,29 @@ export function AdminPage({
       }
     );
 
+    const unsubAiChats = subscribeAllAiChats(
+      (liveChats) => {
+        const unreadSum = liveChats.reduce((s, c) => s + c.unreadForAdmin, 0);
+        if (!initialAiChatsSeenRef.current) {
+          initialAiChatsSeenRef.current = true;
+          knownAiUnreadRef.current = unreadSum;
+        } else if (unreadSum > knownAiUnreadRef.current && liveChats[0]) {
+          showToast(`رسالة شات جديدة من ${liveChats[0].visitorName}`);
+          knownAiUnreadRef.current = unreadSum;
+        } else {
+          knownAiUnreadRef.current = unreadSum;
+        }
+        setAiChats(liveChats);
+      },
+      () => {
+        // Keep existing chats on transient error
+      }
+    );
+
     return () => {
       unsubOrders();
       unsubBookings();
+      unsubAiChats();
       setLiveSyncActive(false);
     };
   }, [isAdmin, authReady, showToast]);
@@ -1663,6 +1692,18 @@ export function AdminPage({
       id: 'bookings',
       label: `الحجوزات والرسائل (${bookings.length + inquiries.length})`,
       icon: Wrench,
+    },
+    {
+      id: 'aiChats',
+      label: (() => {
+        const unread = aiChats.reduce((s, c) => s + c.unreadForAdmin, 0);
+        const errs = aiChats.filter((c) => Boolean(c.aiError)).length;
+        const extras: string[] = [];
+        if (unread > 0) extras.push(`${unread} جديد`);
+        if (errs > 0) extras.push(`${errs} خطأ`);
+        return `المساعد والشات (${aiChats.length}${extras.length ? ` · ${extras.join(' - ')}` : ''})`;
+      })(),
+      icon: MessageSquare,
     },
     {
       id: 'reviews',
@@ -3759,6 +3800,15 @@ export function AdminPage({
                 </div>
               )}
             </div>
+          )}
+
+          {/* TAB: AI CHAT MONITORING & LIVE ADMIN TAKEOVER */}
+          {activeTab === 'aiChats' && (
+            <AdminAiChatsPanel
+              sessions={aiChats}
+              storeName={storeSettings.storeName}
+              adminLabel={user?.displayName || `إدارة ${storeSettings.storeName}`}
+            />
           )}
 
           {/* TAB: STORE SETTINGS */}

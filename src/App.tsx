@@ -827,6 +827,8 @@ export default function App() {
               services={services}
               shippingRates={shippingRates}
               branches={branches}
+              user={user}
+              currentPage={currentPage}
               onNavigate={handleNavigate}
             />
           )}

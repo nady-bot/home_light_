@@ -19,6 +19,58 @@ export interface LiveStoreContextParams {
   services: ServiceItem[];
   shippingRates: ShippingRate[];
   branches: BranchInfo[];
+  userQuery?: string;
+}
+
+const STOP_WORDS = new Set([
+  'في',
+  'من',
+  'على',
+  'عن',
+  'إلى',
+  'الى',
+  'هل',
+  'ما',
+  'ايه',
+  'إيه',
+  'عايز',
+  'اريد',
+  'أريد',
+  'ممكن',
+  'عندكم',
+  'بكام',
+  'كم',
+  'سعر',
+  'اسعار',
+  'أسعار',
+  'منتج',
+  'منتجات',
+  'هوم',
+  'لايت',
+]);
+
+function rankProductsForQuery(products: Product[], userQuery?: string): Product[] {
+  const q = (userQuery ?? '').trim().toLowerCase();
+  if (!q) return products;
+
+  const keywords = q
+    .split(/[\s،,.\-?؟!]+/)
+    .map((w) => w.trim())
+    .filter((w) => w.length >= 2 && !STOP_WORDS.has(w));
+
+  return [...products].sort((a, b) => {
+    const score = (p: Product) => {
+      let s = 0;
+      const hay = `${p.name} ${p.sku} ${p.categoryLabel} ${p.shortSpec} ${p.description} ${(p.variants ?? []).join(' ')}`.toLowerCase();
+      for (const kw of keywords) {
+        if (hay.includes(kw)) s += 5;
+      }
+      if (p.oldPrice && p.oldPrice > p.price) s += 2;
+      if (p.featured) s += 1;
+      return s;
+    };
+    return score(b) - score(a);
+  });
 }
 
 export function buildLiveStoreContext({
@@ -29,121 +81,132 @@ export function buildLiveStoreContext({
   services,
   shippingRates,
   branches,
+  userQuery,
 }: LiveStoreContextParams): string {
   const waDirect = buildWhatsAppUrl(
     storeSettings.whatsappNumber,
     `مرحباً ${storeSettings.storeName}، أود التواصل مع الإدارة.`
   );
 
+  const ranked = rankProductsForQuery(products, userQuery);
+  // Send detailed entries for top 22 matched/featured products and ultra-compact index for the rest
+  // so Groq never exceeds free-tier TPM limits while still knowing every product.
+  const detailedProducts = ranked.slice(0, 22);
+  const restProducts = ranked.slice(22, 65);
+
   const discountProducts = products.filter(
     (p) => typeof p.oldPrice === 'number' && p.oldPrice > p.price
   );
 
   const lines: string[] = [
-    `اسم المتجر: ${storeSettings.storeName}`,
-    `الوصف: ${storeSettings.tagline}`,
-    `هاتف رئيسي: ${storeSettings.phonePrimary}`,
-    `هاتف إضافي: ${storeSettings.phoneSecondary}`,
-    `واتساب الإدارة المباشر: ${waDirect}`,
-    `العنوان الرئيسي: ${storeSettings.address}`,
-    `مواعيد العمل: ${storeSettings.workingHours}`,
-    `الشحن المجاني للطلبات فوق: ${formatEGP(storeSettings.freeShippingThreshold)}`,
+    `متجر: ${storeSettings.storeName} — ${storeSettings.tagline}`,
+    `هاتف رئيسي: ${storeSettings.phonePrimary} | إضافي: ${storeSettings.phoneSecondary}`,
+    `واتساب الإدارة: ${waDirect}`,
+    `العنوان: ${storeSettings.address} | المواعيد: ${storeSettings.workingHours}`,
+    `شحن مجاني فوق: ${formatEGP(storeSettings.freeShippingThreshold)}`,
     storeSettings.announcementEnabled && storeSettings.announcementText
-      ? `الإعلان والعرض الحالي في الشريط العلوي: ${storeSettings.announcementText}`
+      ? `عرض حالي: ${storeSettings.announcementText}`
       : '',
     '',
-    'روابط صفحات الموقع:',
-    '- الرئيسية: /',
-    '- المتجر الكامل: /shop',
-    '- باقات تجهيز البيت: /packages',
-    '- خدمات المعاينة والتركيب والصيانة: /services',
-    '- تتبع الطلبات والفروع وتواصل معنا: /orders',
-    '- إتمام الشراء: /checkout',
-    '- سياسة الاستبدال والضمان والخصوصية: /policies',
+    'روابط الصفحات: / | /shop | /packages | /services | /orders | /checkout | /policies',
+    'الأقسام: ' +
+      categories
+        .map((c) => `${c.name} (/shop/${encodeURIComponent(c.id)})`)
+        .join(' · '),
     '',
-    'الأقسام:',
-    ...categories.map(
-      (c) => `- ${c.name}: ${c.subtitle} | الرابط: /shop/${encodeURIComponent(c.id)}`
-    ),
-    '',
-    `المنتجات المتاحة في المتجر (${products.length} منتج):`,
-    ...products.map((p) => {
+    `المنتجات (${products.length}):`,
+    ...detailedProducts.map((p) => {
       const avail =
         !p.inStock || (typeof p.stockQuantity === 'number' && p.stockQuantity <= 0)
-          ? 'نفدت الكمية'
+          ? 'نفد'
           : typeof p.stockQuantity === 'number'
-            ? `متوفر (${p.stockQuantity})`
+            ? `متوفر(${p.stockQuantity})`
             : 'متوفر';
-      const discount =
+      const disc =
         p.oldPrice && p.oldPrice > p.price
           ? ` (بدلاً من ${formatEGP(p.oldPrice)})`
           : '';
-      const variants = p.variants?.length ? p.variants.join(' / ') : '';
-      return `- [ID=${p.id}] ${p.name} | كود: ${p.sku} | القسم: ${p.categoryLabel} | السعر: ${formatEGP(p.price)}${discount} | الحالة: ${avail} | المواصفة: ${p.shortSpec} | الضمان: ${p.warranty}${variants ? ` | الخيارات: ${variants}` : ''} | الرابط: /product/${encodeURIComponent(p.id)}`;
+      return `- ${p.name} | ${p.sku} | ${formatEGP(p.price)}${disc} | ${avail} | ${p.shortSpec} | ${p.warranty} | /product/${encodeURIComponent(p.id)}`;
     }),
   ];
+
+  if (restProducts.length > 0) {
+    lines.push(
+      'منتجات إضافية: ' +
+        restProducts
+          .map(
+            (p) =>
+              `${p.name} (${formatEGP(p.price)}, /product/${encodeURIComponent(p.id)})`
+          )
+          .join(' | ')
+    );
+  }
 
   if (discountProducts.length > 0) {
     lines.push(
       '',
-      `ملخص المنتجات التي عليها خصم حالي (${discountProducts.length}):`,
-      ...discountProducts.map(
-        (p) =>
-          `- ${p.name}: ${formatEGP(p.price)} بدلاً من ${formatEGP(p.oldPrice ?? p.price)} | /product/${encodeURIComponent(p.id)}`
-      )
+      `عليها خصم (${discountProducts.length}): ` +
+        discountProducts
+          .slice(0, 10)
+          .map(
+            (p) =>
+              `${p.name} ${formatEGP(p.price)} بدلاً من ${formatEGP(p.oldPrice ?? p.price)} (/product/${encodeURIComponent(p.id)})`
+          )
+          .join(' | ')
     );
   }
 
   if (packages.length > 0) {
     lines.push(
       '',
-      'باقات تجهيز البيت (/packages):',
-      ...packages.map(
-        (pkg) =>
-          `- ${pkg.name} (${pkg.areaLabel}) | السعر: ${formatEGP(pkg.price)} بدلاً من ${formatEGP(pkg.regularPrice)} | يشمل: ${pkg.items.join('، ')} | الضمان: ${pkg.warranty}`
-      )
+      'الباقات (/packages): ' +
+        packages
+          .map(
+            (pkg) =>
+              `${pkg.name} ${formatEGP(pkg.price)} (بدلاً من ${formatEGP(pkg.regularPrice)})`
+          )
+          .join(' | ')
     );
   }
 
   if (services.length > 0) {
     lines.push(
       '',
-      'خدمات المعاينة والتركيب (/services):',
-      ...services.map(
-        (svc) =>
-          `- ${svc.title} | المدة: ${svc.duration} | يبدأ من: ${formatEGP(svc.startingPrice)} | ${svc.summary}`
-      )
+      'الخدمات (/services): ' +
+        services
+          .map(
+            (svc) => `${svc.title} (يبدأ من ${formatEGP(svc.startingPrice)})`
+          )
+          .join(' | ')
     );
   }
 
   if (shippingRates.length > 0) {
     lines.push(
       '',
-      'أسعار ومدة الشحن:',
-      ...shippingRates.map(
-        (r) =>
-          `- ${r.governorate}: ${formatEGP(r.fee)} (مجاني فوق ${formatEGP(r.freeThreshold)}) | المدة: ${r.estimatedDays}`
-      )
+      'الشحن: ' +
+        shippingRates
+          .slice(0, 10)
+          .map((r) => `${r.governorate} ${formatEGP(r.fee)} (${r.estimatedDays})`)
+          .join(' | ')
     );
   }
 
   if (branches.length > 0) {
     lines.push(
       '',
-      'الفروع:',
-      ...branches.map(
-        (b) =>
-          `- ${b.name} (${b.city}): ${b.address} | المواعيد: ${b.hours} | هاتف: ${b.phone}`
-      )
+      'الفروع (/orders): ' +
+        branches
+          .map((b) => `${b.name}: ${b.address} (${b.hours}) هاتف ${b.phone}`)
+          .join(' | ')
     );
   }
 
   lines.push(
     '',
-    'الأسئلة الشائعة:',
-    ...STORE_FAQS.map((f) => `- س: ${f.question} | ج: ${f.answer}`)
+    'معلومات مهمة:',
+    ...STORE_FAQS.slice(0, 5).map((f) => `- ${f.question}: ${f.answer}`)
   );
 
-  // Keep under server context cap gracefully
-  return lines.filter((line) => line !== undefined).join('\n').slice(0, 17500);
+  return lines.filter((l) => l !== '').join('\n').slice(0, 11000);
 }

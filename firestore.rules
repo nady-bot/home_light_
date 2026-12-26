@@ -347,6 +347,49 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidAiChat(data) {
+      return data.keys().hasAll([
+          'id', 'visitorName', 'visitorEmail', 'visitorUid', 'visitorPhone',
+          'currentPage', 'mode', 'lastMessage', 'lastSender', 'messageCount',
+          'unreadForAdmin', 'aiError', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'visitorName', 'visitorEmail', 'visitorUid', 'visitorPhone',
+          'currentPage', 'mode', 'lastMessage', 'lastSender', 'messageCount',
+          'unreadForAdmin', 'aiError', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id) && data.id.size() >= 20
+        && data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 80
+        && data.visitorEmail is string && data.visitorEmail.size() <= 160
+        && data.visitorUid is string && data.visitorUid.size() <= 128
+        && data.visitorPhone is string && data.visitorPhone.size() <= 30
+        && data.currentPage is string && data.currentPage.size() <= 120
+        && data.mode in ['ai', 'admin', 'closed']
+        && data.lastMessage is string && data.lastMessage.size() <= 300
+        && data.lastSender in ['user', 'ai', 'admin']
+        && data.messageCount is number && data.messageCount >= 0 && data.messageCount <= 2000
+        && data.unreadForAdmin is number && data.unreadForAdmin >= 0 && data.unreadForAdmin <= 500
+        && data.aiError is string && data.aiError.size() <= 240
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAiChatMessage(data) {
+      return data.keys().hasAll([
+          'id', 'sender', 'senderLabel', 'content', 'model', 'isError', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'sender', 'senderLabel', 'content', 'model', 'isError', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && data.sender in ['user', 'ai', 'admin']
+        && data.senderLabel is string && data.senderLabel.size() >= 1 && data.senderLabel.size() <= 80
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.model is string && data.model.size() <= 80
+        && data.isError is bool
+        && data.createdAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -688,6 +731,54 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['approved', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    match /aiChats/{sessionId} {
+      allow get: if isValidId(sessionId) && (isAdmin() || sessionId.size() >= 20);
+      allow list: if isAdmin();
+      allow create: if isValidId(sessionId)
+        && sessionId.size() >= 20
+        && isValidAiChat(incoming())
+        && incoming().id == sessionId
+        && incoming().mode == 'ai'
+        && incoming().lastSender == 'user'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId)
+        && isValidAiChat(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin()
+          || (
+            sessionId.size() >= 20
+            && incoming().mode == existing().mode
+            && incoming().lastSender in ['user', 'ai']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'visitorName', 'visitorEmail', 'visitorUid', 'visitorPhone',
+              'currentPage', 'lastMessage', 'lastSender', 'messageCount',
+              'unreadForAdmin', 'aiError', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(sessionId);
+
+      match /messages/{messageId} {
+        allow get: if isValidId(sessionId) && isValidId(messageId) && (isAdmin() || sessionId.size() >= 20);
+        allow list: if isValidId(sessionId) && (isAdmin() || sessionId.size() >= 20);
+        allow create: if isValidId(sessionId)
+          && isValidId(messageId)
+          && isValidAiChatMessage(incoming())
+          && incoming().id == messageId
+          && incoming().createdAt == request.time
+          && (
+            isAdmin()
+            || (sessionId.size() >= 20 && incoming().sender in ['user', 'ai'])
+          );
+        allow update: if false;
+        allow delete: if isAdmin() && isValidId(sessionId) && isValidId(messageId);
+      }
     }
   }
 }

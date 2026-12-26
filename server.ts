@@ -18,6 +18,10 @@ async function startServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '64kb' }));
 
+  app.get('/api/chat', async (req, res) => {
+    await handleGroqChat(req, res);
+  });
+
   app.post('/api/chat', async (req, res) => {
     await handleGroqChat(req, res);
   });

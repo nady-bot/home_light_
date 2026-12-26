@@ -1,4 +1,5 @@
 import {
+  Headset,
   Loader2,
   MessageCircle,
   MessageSquareText,
@@ -10,7 +11,6 @@ import {
 import {
   Fragment,
   useEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -26,8 +26,21 @@ import {
   type ShippingRate,
   type StoreSettings,
 } from '../data/storeData';
+import type { User } from '../lib/firebase';
+import {
+  generateAiSessionId,
+  recordAiReplyInChat,
+  recordVisitorMessageInChat,
+  subscribeAiChatMessages,
+  subscribeAiChatSession,
+  type AiChatMessageDoc,
+  type AiChatMode,
+  type AiChatSender,
+} from '../lib/aiChatStore';
 import { buildLiveStoreContext } from '../lib/storeContext';
 import type { NavigateOptions, PageId } from '../types/navigation';
+
+const SESSION_STORAGE_KEY = 'homelite_ai_session_v1';
 
 interface FloatingAiChatProps {
   storeSettings: StoreSettings;
@@ -37,12 +50,15 @@ interface FloatingAiChatProps {
   services: ServiceItem[];
   shippingRates: ShippingRate[];
   branches: BranchInfo[];
+  user?: User | null;
+  currentPage?: PageId;
   onNavigate: (page: PageId, options?: NavigateOptions) => void;
 }
 
-interface ChatMessage {
+interface LocalMessage {
   id: string;
-  role: 'user' | 'assistant';
+  sender: AiChatSender;
+  senderLabel: string;
   content: string;
   isError?: boolean;
 }
@@ -210,6 +226,15 @@ function renderSafeMessageContent(
   );
 }
 
+function readStoredSessionId(): string {
+  try {
+    const val = window.localStorage.getItem(SESSION_STORAGE_KEY) || '';
+    return val.length >= 20 ? val : '';
+  } catch {
+    return '';
+  }
+}
+
 export function FloatingAiChat({
   storeSettings,
   categories,
@@ -218,35 +243,29 @@ export function FloatingAiChat({
   services,
   shippingRates,
   branches,
+  user,
+  currentPage = 'home',
   onNavigate,
 }: FloatingAiChatProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>(() => [
-    {
-      id: 'welcome',
-      role: 'assistant',
-      content: `أهلاً بك في ${storeSettings.storeName}! أنا المساعد الذكي للمتجر، أقدر أساعدك في البحث عن المنتجات والأسعار والعروض أو خدمات التركيب والشحن، أو أوصّلك بالإدارة مباشرة.`,
-    },
-  ]);
+  const [sessionId, setSessionId] = useState<string>(() => readStoredSessionId());
+  const [sessionMode, setSessionMode] = useState<AiChatMode>('ai');
+  const [remoteMessages, setRemoteMessages] = useState<AiChatMessageDoc[]>([]);
+  const [localFallback, setLocalFallback] = useState<LocalMessage[]>([]);
+  const [hasNewAdminReply, setHasNewAdminReply] = useState(false);
+  const lastAdminCountRef = useRef(0);
 
   const scrollEndRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const liveContext = useMemo(
-    () =>
-      buildLiveStoreContext({
-        storeSettings,
-        categories,
-        products,
-        packages,
-        services,
-        shippingRates,
-        branches,
-      }),
-    [storeSettings, categories, products, packages, services, shippingRates, branches]
-  );
+  const welcomeMessage: LocalMessage = {
+    id: 'welcome',
+    sender: 'ai',
+    senderLabel: `مساعد ${storeSettings.storeName}`,
+    content: `أهلاً بك في ${storeSettings.storeName}! أنا المساعد الذكي للمتجر، أقدر أساعدك في البحث عن المنتجات والأسعار والعروض أو خدمات التركيب والشحن، أو أوصّلك بالإدارة مباشرة.`,
+  };
 
   const whatsappUrl = buildWhatsAppUrl(
     storeSettings.whatsappNumber,
@@ -254,12 +273,73 @@ export function FloatingAiChat({
   );
   const cleanPhoneHref = `tel:${storeSettings.phonePrimary.replace(/[^+\d]/g, '')}`;
 
+  // Subscribe live to this visitor's Firestore session (for real-time admin takeover & replies)
+  useEffect(() => {
+    if (!sessionId) {
+      setRemoteMessages([]);
+      setSessionMode('ai');
+      lastAdminCountRef.current = 0;
+      return;
+    }
+
+    const unsubSession = subscribeAiChatSession(
+      sessionId,
+      (sess) => {
+        if (!sess) return;
+        setSessionMode(sess.mode);
+      },
+      () => {
+        // Non-fatal fallback
+      }
+    );
+
+    const unsubMessages = subscribeAiChatMessages(
+      sessionId,
+      (docs) => {
+        setRemoteMessages(docs);
+        const adminCount = docs.filter((m) => m.sender === 'admin').length;
+        if (adminCount > lastAdminCountRef.current && !isOpen) {
+          setHasNewAdminReply(true);
+        }
+        lastAdminCountRef.current = adminCount;
+      },
+      () => {
+        // Non-fatal fallback
+      }
+    );
+
+    return () => {
+      unsubSession();
+      unsubMessages();
+    };
+  }, [sessionId, isOpen]);
+
+  const displayMessages: LocalMessage[] = [
+    welcomeMessage,
+    ...(remoteMessages.length > 0
+      ? remoteMessages.map((m) => ({
+          id: m.id,
+          sender: m.sender,
+          senderLabel:
+            m.senderLabel ||
+            (m.sender === 'admin'
+              ? `إدارة ${storeSettings.storeName}`
+              : m.sender === 'ai'
+                ? `مساعد ${storeSettings.storeName}`
+                : 'أنت'),
+          content: m.content,
+          isError: m.isError,
+        }))
+      : localFallback),
+  ];
+
   useEffect(() => {
     if (isOpen) {
+      setHasNewAdminReply(false);
       scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
       window.setTimeout(() => inputRef.current?.focus(), 120);
     }
-  }, [isOpen, messages, loading]);
+  }, [isOpen, displayMessages.length, loading]);
 
   const handleInternalNavigate = (href: string) => {
     const resolved = resolveInternalRoute(href);
@@ -270,75 +350,178 @@ export function FloatingAiChat({
     }
   };
 
+  const ensureSessionId = (): string => {
+    if (sessionId && sessionId.length >= 20) return sessionId;
+    const nextId = generateAiSessionId();
+    setSessionId(nextId);
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, nextId);
+    } catch {
+      // ignore storage errors
+    }
+    return nextId;
+  };
+
   const sendMessage = async (rawText: string) => {
     const text = rawText.trim();
     if (!text || loading) return;
 
-    const userMsg: ChatMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: text,
-    };
+    const activeSessionId = ensureSessionId();
+    const visitorName =
+      user?.displayName?.trim() ||
+      (user?.email ? user.email.split('@')[0] : 'زائر');
+    const pageLabel =
+      typeof window !== 'undefined'
+        ? `${window.location.pathname}`
+        : `/${currentPage}`;
 
-    const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
     setInput('');
     setLoading(true);
 
+    // Build history before adding optimistic local message
+    const historyForApi = displayMessages
+      .filter((m) => !m.isError && m.id !== 'welcome')
+      .slice(-8)
+      .map((m) => ({
+        role: m.sender === 'user' ? ('user' as const) : ('assistant' as const),
+        content: m.content,
+      }));
+    historyForApi.push({ role: 'user', content: text });
+
+    // Local fallback update in case Firestore snapshot is delayed
+    if (remoteMessages.length === 0) {
+      setLocalFallback((prev) => [
+        ...prev,
+        {
+          id: `local-u-${Date.now()}`,
+          sender: 'user',
+          senderLabel: visitorName,
+          content: text,
+        },
+      ]);
+    }
+
     try {
-      const apiMessages = nextHistory
-        .filter((m) => !m.isError)
-        .slice(-10)
-        .map((m) => ({ role: m.role, content: m.content }));
+      // Save visitor message in Firestore for live Admin monitoring
+      await recordVisitorMessageInChat({
+        sessionId: activeSessionId,
+        visitorName,
+        visitorEmail: user?.email ?? '',
+        visitorUid: user?.uid ?? '',
+        currentPage: pageLabel,
+        content: text,
+      });
+    } catch (err) {
+      console.warn('AI chat log warning:', err);
+    }
+
+    // If Admin took over this chat, do NOT call Groq so human admin replies cleanly
+    if (sessionMode === 'admin') {
+      setLoading(false);
+      return;
+    }
+
+    try {
+      const compactContext = buildLiveStoreContext({
+        storeSettings,
+        categories,
+        products,
+        packages,
+        services,
+        shippingRates,
+        branches,
+        userQuery: text,
+      });
 
       const res = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          messages: apiMessages,
-          context: liveContext,
+          messages: historyForApi,
+          context: compactContext,
         }),
       });
 
       const data = (await res.json().catch(() => ({}))) as {
         reply?: string;
         error?: string;
+        model?: string;
+        reason?: string;
+        detail?: string;
       };
 
       if (!res.ok || !data.reply) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: `err-${Date.now()}`,
-            role: 'assistant',
-            isError: true,
-            content:
-              data.error ||
-              'تعذر الاتصال بالمساعد الذكي حالياً. يمكنك التواصل معنا مباشرة هاتفياً أو عبر واتساب.',
-          },
-        ]);
+        const errText =
+          data.error ||
+          'تعذر الحصول على رد من المساعد الذكي حالياً، تم تسجيل رسالتك وسترد عليك الإدارة قريباً أو تواصل معنا عبر واتساب.';
+        const diagnosticNote = [data.reason, data.detail]
+          .filter(Boolean)
+          .join(': ')
+          .slice(0, 240);
+
+        if (remoteMessages.length === 0) {
+          setLocalFallback((prev) => [
+            ...prev,
+            {
+              id: `local-e-${Date.now()}`,
+              sender: 'ai',
+              senderLabel: `مساعد ${storeSettings.storeName}`,
+              content: errText,
+              isError: true,
+            },
+          ]);
+        }
+
+        await recordAiReplyInChat({
+          sessionId: activeSessionId,
+          content: errText,
+          model: data.model || 'error',
+          isError: true,
+          aiError: diagnosticNote || errText,
+        }).catch(() => {});
         return;
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a-${Date.now()}`,
-          role: 'assistant',
-          content: data.reply as string,
-        },
-      ]);
+      if (remoteMessages.length === 0) {
+        setLocalFallback((prev) => [
+          ...prev,
+          {
+            id: `local-a-${Date.now()}`,
+            sender: 'ai',
+            senderLabel: `مساعد ${storeSettings.storeName}`,
+            content: data.reply as string,
+          },
+        ]);
+      }
+
+      await recordAiReplyInChat({
+        sessionId: activeSessionId,
+        content: data.reply,
+        model: data.model || 'groq',
+        isError: false,
+      }).catch(() => {});
     } catch {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `err-${Date.now()}`,
-          role: 'assistant',
-          isError: true,
-          content:
-            'حدث مشكلة في الاتصال بالشبكة. يمكنك التواصل مع الإدارة مباشرة عبر الأرقام بالأسفل أو واتساب.',
-        },
-      ]);
+      const netErr =
+        'حدث مشكلة في الاتصال بالشبكة. يمكنك التواصل مع الإدارة مباشرة عبر الأرقام بالأسفل أو واتساب.';
+      if (remoteMessages.length === 0) {
+        setLocalFallback((prev) => [
+          ...prev,
+          {
+            id: `local-e-${Date.now()}`,
+            sender: 'ai',
+            senderLabel: `مساعد ${storeSettings.storeName}`,
+            content: netErr,
+            isError: true,
+          },
+        ]);
+      }
+      await recordAiReplyInChat({
+        sessionId: activeSessionId,
+        content: netErr,
+        model: 'network-error',
+        isError: true,
+        aiError: 'network_error',
+      }).catch(() => {});
     } finally {
       setLoading(false);
     }
@@ -350,13 +533,17 @@ export function FloatingAiChat({
   };
 
   const handleResetChat = () => {
-    setMessages([
-      {
-        id: `welcome-${Date.now()}`,
-        role: 'assistant',
-        content: `أهلاً بك في ${storeSettings.storeName}! اسألني عن أي منتج أو سعر أو عرض أو خدمة داخل المتجر.`,
-      },
-    ]);
+    const newId = generateAiSessionId();
+    setSessionId(newId);
+    setRemoteMessages([]);
+    setLocalFallback([]);
+    setSessionMode('ai');
+    lastAdminCountRef.current = 0;
+    try {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, newId);
+    } catch {
+      // ignore
+    }
   };
 
   return (
@@ -369,15 +556,27 @@ export function FloatingAiChat({
           {/* Header */}
           <div className="flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 text-white">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-700 text-white">
-                <MessageSquareText className="h-4.5 w-4.5" aria-hidden="true" />
+              <span
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${
+                  sessionMode === 'admin' ? 'bg-emerald-600' : 'bg-amber-700'
+                }`}
+              >
+                {sessionMode === 'admin' ? (
+                  <Headset className="h-4.5 w-4.5" aria-hidden="true" />
+                ) : (
+                  <MessageSquareText className="h-4.5 w-4.5" aria-hidden="true" />
+                )}
               </span>
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-bold leading-tight">
-                  مساعد {storeSettings.storeName}
+                  {sessionMode === 'admin'
+                    ? `إدارة ${storeSettings.storeName} (مباشر)`
+                    : `مساعد ${storeSettings.storeName}`}
                 </h2>
                 <p className="truncate text-[11px] text-zinc-300">
-                  إجابات فورية عن المنتجات والخدمات
+                  {sessionMode === 'admin'
+                    ? 'أنت الآن تتحدث مباشرة مع فريق المتجر'
+                    : 'إجابات فورية عن المنتجات والخدمات'}
                 </p>
               </div>
             </div>
@@ -403,22 +602,43 @@ export function FloatingAiChat({
             </div>
           </div>
 
+          {sessionMode === 'admin' && (
+            <div className="border-b border-emerald-200 bg-emerald-50 px-3.5 py-1.5 text-[11px] font-semibold text-emerald-900">
+              انضم أحد مسؤولي المتجر للمحادثة وسيتم الرد عليك مباشرة هنا.
+            </div>
+          )}
+
+          {sessionMode === 'closed' && (
+            <div className="border-b border-zinc-200 bg-zinc-100 px-3.5 py-1.5 text-[11px] font-medium text-zinc-700">
+              تم إغلاق هذه المحادثة من قبل الإدارة. يمكنك بدء محادثة جديدة بالأعلى.
+            </div>
+          )}
+
           {/* Messages */}
           <div className="flex-1 overflow-y-auto bg-[#FAFAF8] p-4 space-y-3">
-            {messages.map((msg) => {
-              const isUser = msg.role === 'user';
+            {displayMessages.map((msg) => {
+              const isUser = msg.sender === 'user';
+              const isAdminReply = msg.sender === 'admin';
               return (
                 <div
                   key={msg.id}
-                  className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}
+                  className={`flex flex-col ${isUser ? 'items-start' : 'items-end'}`}
                 >
+                  {isAdminReply && (
+                    <span className="mb-1 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      <Headset className="h-3 w-3" aria-hidden="true" />
+                      {msg.senderLabel || `إدارة ${storeSettings.storeName}`}
+                    </span>
+                  )}
                   <div
                     className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
                       isUser
                         ? 'bg-zinc-900 text-white rounded-br-md'
-                        : msg.isError
-                          ? 'border border-red-200 bg-red-50 text-red-900 rounded-bl-md'
-                          : 'border border-zinc-200 bg-white text-zinc-800 rounded-bl-md'
+                        : isAdminReply
+                          ? 'border border-emerald-300 bg-emerald-50 text-emerald-950 rounded-bl-md'
+                          : msg.isError
+                            ? 'border border-red-200 bg-red-50 text-red-900 rounded-bl-md'
+                            : 'border border-zinc-200 bg-white text-zinc-800 rounded-bl-md'
                     }`}
                   >
                     {isUser ? (
@@ -433,7 +653,7 @@ export function FloatingAiChat({
               );
             })}
 
-            {messages.length === 1 && !loading && (
+            {displayMessages.length === 1 && !loading && (
               <div className="pt-1 flex flex-wrap gap-1.5">
                 {STARTER_PROMPTS.map((prompt) => (
                   <button
@@ -448,7 +668,7 @@ export function FloatingAiChat({
               </div>
             )}
 
-            {loading && (
+            {loading && sessionMode !== 'admin' && (
               <div className="flex justify-end">
                 <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-zinc-200 bg-white px-3.5 py-2.5 text-xs text-zinc-600 shadow-xs">
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" aria-hidden="true" />
@@ -493,15 +713,21 @@ export function FloatingAiChat({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="اسأل عن منتج، سعر، عرض، أو خدمة..."
+              placeholder={
+                sessionMode === 'admin'
+                  ? 'اكتب ردك لإدارة هوم لايت...'
+                  : sessionMode === 'closed'
+                    ? 'ابدأ محادثة جديدة من الأعلى'
+                    : 'اسأل عن منتج، سعر، عرض، أو خدمة...'
+              }
               maxLength={800}
-              disabled={loading}
+              disabled={loading || sessionMode === 'closed'}
               aria-label="اكتب سؤالك للمساعد الذكي"
               className="h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || sessionMode === 'closed' || !input.trim()}
               aria-label="إرسال الرسالة"
               className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
@@ -521,11 +747,18 @@ export function FloatingAiChat({
         className={`fixed bottom-16 sm:bottom-20 right-5 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
           isOpen
             ? 'bg-amber-700 text-white hover:bg-amber-800'
-            : 'bg-zinc-900 text-white hover:bg-amber-700'
+            : sessionMode === 'admin'
+              ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+              : 'bg-zinc-900 text-white hover:bg-amber-700'
         }`}
       >
+        {hasNewAdminReply && !isOpen && (
+          <span className="absolute -top-0.5 -right-0.5 h-3.5 w-3.5 rounded-full border-2 border-white bg-emerald-500 animate-pulse" />
+        )}
         {isOpen ? (
           <X className="h-5 w-5 shrink-0" aria-hidden="true" />
+        ) : sessionMode === 'admin' ? (
+          <Headset className="h-5 w-5 shrink-0" aria-hidden="true" />
         ) : (
           <MessageSquareText className="h-5 w-5 shrink-0" aria-hidden="true" />
         )}
