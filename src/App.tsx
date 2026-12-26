@@ -39,6 +39,10 @@ import {
   upsertUserProfile,
 } from './lib/firestoreStore';
 import { injectAnalyticsScripts } from './lib/analytics';
+import {
+  trackDailyVisitAndPageView,
+  trackStoreMetric,
+} from './lib/siteAnalytics';
 import { TopBar } from './components/TopBar';
 import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
@@ -431,6 +435,30 @@ export default function App() {
     }
   }, [authReady, checkingAdmin, isAdmin]);
 
+  // Track real storefront visitors, page views, and product views (never track admins or /adminEsaf)
+  const lastTrackedRouteRef = useRef<string>('');
+  useEffect(() => {
+    if (!authReady || checkingAdmin || isAdmin || currentPage === 'admin') return;
+    const routeKey =
+      currentPage === 'product'
+        ? `product:${selectedProductId}`
+        : currentPage === 'shop'
+          ? `shop:${shopCategory}`
+          : currentPage;
+    if (lastTrackedRouteRef.current === routeKey) return;
+    const isInitialLoad = lastTrackedRouteRef.current === '';
+    lastTrackedRouteRef.current = routeKey;
+
+    if (isInitialLoad) {
+      trackDailyVisitAndPageView();
+    } else {
+      trackStoreMetric('pageViews');
+    }
+    if (currentPage === 'product') {
+      trackStoreMetric('productViews');
+    }
+  }, [authReady, checkingAdmin, isAdmin, currentPage, selectedProductId, shopCategory]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
@@ -529,6 +557,9 @@ export default function App() {
         },
       ];
     });
+    if (!isAdmin) {
+      trackStoreMetric('cartAdds');
+    }
   };
 
   const handleQuickAdd = (product: Product) => {
@@ -610,6 +641,9 @@ export default function App() {
   const handleOrderConfirmed = (order: StoredOrder) => {
     setRecentOrders((prev) => [order, ...prev]);
     setCart([]);
+    if (!isAdmin) {
+      trackStoreMetric('ordersCount');
+    }
   };
 
   const handleTopBarSignIn = async () => {

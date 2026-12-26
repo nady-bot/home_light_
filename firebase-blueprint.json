@@ -858,6 +858,33 @@
         "isError",
         "createdAt"
       ]
+    },
+    "DailyAnalytics": {
+      "title": "DailyAnalytics",
+      "description": "Aggregated daily storefront visitor and interaction counters (admin-read only)",
+      "type": "object",
+      "properties": {
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" },
+        "visitors": { "type": "number" },
+        "pageViews": { "type": "number" },
+        "productViews": { "type": "number" },
+        "cartAdds": { "type": "number" },
+        "whatsappClicks": { "type": "number" },
+        "aiChats": { "type": "number" },
+        "ordersCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "date",
+        "visitors",
+        "pageViews",
+        "productViews",
+        "cartAdds",
+        "whatsappClicks",
+        "aiChats",
+        "ordersCount",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -936,6 +963,10 @@
     "/aiChats/{sessionId}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/AiChatMessage" },
       "description": "Ordered chat messages between visitor, AI assistant, and admin"
+    },
+    "/siteAnalyticsDaily/{dateKey}": {
+      "schema": { "$ref": "#/entities/DailyAnalytics" },
+      "description": "Daily visitor and storefront interaction counters"
     }
   }
 }

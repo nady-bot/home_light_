@@ -64,6 +64,11 @@ import {
   type AiChatSession,
 } from '../lib/aiChatStore';
 import { AdminAiChatsPanel } from '../components/AdminAiChatsPanel';
+import { AdminAnalyticsPanel } from '../components/AdminAnalyticsPanel';
+import {
+  subscribeDailyAnalytics,
+  type DailyAnalyticsDoc,
+} from '../lib/siteAnalytics';
 import {
   addAdminEmailGrant,
   addAdminGrant,
@@ -308,6 +313,7 @@ export function AdminPage({
   const [bookings, setBookings] = useState<ServiceBookingRecord[]>([]);
   const [inquiries, setInquiries] = useState<ContactInquiryRecord[]>([]);
   const [aiChats, setAiChats] = useState<AiChatSession[]>([]);
+  const [dailyAnalytics, setDailyAnalytics] = useState<DailyAnalyticsDoc[]>([]);
   const [reviews, setReviews] = useState<ProductReview[]>([]);
   const [coupons, setCoupons] = useState<CouponCode[]>([]);
   const [adminsList, setAdminsList] = useState<AdminRecord[]>([]);
@@ -522,10 +528,20 @@ export function AdminPage({
       }
     );
 
+    const unsubAnalytics = subscribeDailyAnalytics(
+      (days) => {
+        setDailyAnalytics(days);
+      },
+      () => {
+        // Non-fatal
+      }
+    );
+
     return () => {
       unsubOrders();
       unsubBookings();
       unsubAiChats();
+      unsubAnalytics();
       setLiveSyncActive(false);
     };
   }, [isAdmin, authReady, showToast]);
@@ -1854,6 +1870,8 @@ export function AdminPage({
                   مؤشرات فورية مباشرة من Firestore لجميع الطلبات والمخزون والحجوزات.
                 </p>
               </div>
+
+              <AdminAnalyticsPanel dailyDocs={dailyAnalytics} />
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-xl border border-zinc-200 bg-white p-5 space-y-1.5">

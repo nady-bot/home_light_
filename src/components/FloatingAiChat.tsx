@@ -38,6 +38,7 @@ import {
   type AiChatSender,
 } from '../lib/aiChatStore';
 import { buildLiveStoreContext } from '../lib/storeContext';
+import { trackStoreMetric } from '../lib/siteAnalytics';
 import type { NavigateOptions, PageId } from '../types/navigation';
 
 const SESSION_STORAGE_KEY = 'homelite_ai_session_v1';
@@ -402,6 +403,7 @@ export function FloatingAiChat({
     }
 
     try {
+      trackStoreMetric('aiChats');
       // Save visitor message in Firestore for live Admin monitoring
       await recordVisitorMessageInChat({
         sessionId: activeSessionId,
@@ -551,7 +553,7 @@ export function FloatingAiChat({
       {isOpen && (
         <section
           aria-label={`مساعد ${storeSettings.storeName} الذكي`}
-          className="fixed bottom-32 sm:bottom-36 right-4 sm:right-5 z-40 flex h-[500px] max-h-[calc(100vh-10rem)] w-[calc(100vw-2rem)] sm:w-[375px] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl"
+          className="fixed bottom-20 right-4 sm:right-5 z-40 flex h-[500px] max-h-[calc(100vh-7rem)] w-[calc(100vw-2rem)] sm:w-[375px] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl"
         >
           {/* Header */}
           <div className="flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 text-white">
@@ -695,6 +697,7 @@ export function FloatingAiChat({
                 href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
+                onClick={() => trackStoreMetric('whatsappClicks')}
                 className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100"
               >
                 <MessageCircle className="h-3 w-3" aria-hidden="true" />
@@ -744,7 +747,7 @@ export function FloatingAiChat({
         aria-expanded={isOpen}
         aria-label={isOpen ? 'إغلاق المساعد الذكي' : 'افتح المساعد الذكي'}
         title={`مساعد ${storeSettings.storeName} الذكي`}
-        className={`fixed bottom-16 sm:bottom-20 right-5 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
+        className={`fixed bottom-6 sm:bottom-5 right-5 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
           isOpen
             ? 'bg-amber-700 text-white hover:bg-amber-800'
             : sessionMode === 'admin'

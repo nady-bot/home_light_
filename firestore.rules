@@ -390,6 +390,34 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidDateKey(id) {
+      return id is string && id.size() == 10 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidMetricStep(oldVal, newVal) {
+      return oldVal is number && newVal is number && newVal >= oldVal && newVal <= oldVal + 1;
+    }
+
+    function isValidDailyAnalytics(data) {
+      return data.keys().hasAll([
+          'date', 'visitors', 'pageViews', 'productViews',
+          'cartAdds', 'whatsappClicks', 'aiChats', 'ordersCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'date', 'visitors', 'pageViews', 'productViews',
+          'cartAdds', 'whatsappClicks', 'aiChats', 'ordersCount', 'updatedAt'
+        ])
+        && isValidDateKey(data.date)
+        && data.visitors is number && data.visitors >= 0 && data.visitors <= 10000000
+        && data.pageViews is number && data.pageViews >= 0 && data.pageViews <= 100000000
+        && data.productViews is number && data.productViews >= 0 && data.productViews <= 100000000
+        && data.cartAdds is number && data.cartAdds >= 0 && data.cartAdds <= 10000000
+        && data.whatsappClicks is number && data.whatsappClicks >= 0 && data.whatsappClicks <= 10000000
+        && data.aiChats is number && data.aiChats >= 0 && data.aiChats <= 10000000
+        && data.ordersCount is number && data.ordersCount >= 0 && data.ordersCount <= 10000000
+        && data.updatedAt is timestamp;
+    }
+
     // 4. Collection Rules
     match /test/{docId} {
       allow get: if docId == 'connection';
@@ -779,6 +807,34 @@ service cloud.firestore {
         allow update: if false;
         allow delete: if isAdmin() && isValidId(sessionId) && isValidId(messageId);
       }
+    }
+
+    match /siteAnalyticsDaily/{dateKey} {
+      allow get: if isAdmin() && isValidDateKey(dateKey);
+      allow list: if isAdmin();
+      allow create: if isValidDateKey(dateKey)
+        && isValidDailyAnalytics(incoming())
+        && incoming().date == dateKey
+        && incoming().visitors <= 1
+        && incoming().pageViews <= 1
+        && incoming().productViews <= 1
+        && incoming().cartAdds <= 1
+        && incoming().whatsappClicks <= 1
+        && incoming().aiChats <= 1
+        && incoming().ordersCount <= 1
+        && incoming().updatedAt == request.time;
+      allow update: if isValidDateKey(dateKey)
+        && isValidDailyAnalytics(incoming())
+        && incoming().date == existing().date
+        && incoming().updatedAt == request.time
+        && isValidMetricStep(existing().visitors, incoming().visitors)
+        && isValidMetricStep(existing().pageViews, incoming().pageViews)
+        && isValidMetricStep(existing().productViews, incoming().productViews)
+        && isValidMetricStep(existing().cartAdds, incoming().cartAdds)
+        && isValidMetricStep(existing().whatsappClicks, incoming().whatsappClicks)
+        && isValidMetricStep(existing().aiChats, incoming().aiChats)
+        && isValidMetricStep(existing().ordersCount, incoming().ordersCount);
+      allow delete: if isAdmin() && isValidDateKey(dateKey);
     }
   }
 }

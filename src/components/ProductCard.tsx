@@ -9,6 +9,7 @@ import {
   buildProductInquiryWhatsAppUrl,
   shareOrCopyProduct,
 } from '../lib/productLinks';
+import { trackStoreMetric } from '../lib/siteAnalytics';
 import { ProductVisual } from './ProductVisual';
 
 interface ProductCardProps {
@@ -152,6 +153,7 @@ export function ProductCard({
               href={whatsappUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackStoreMetric('whatsappClicks')}
               aria-label={`استفسر عن ${product.name} عبر واتساب`}
               title="استفسر عن هذا المنتج عبر واتساب"
               className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-700 transition-colors hover:border-emerald-600 hover:bg-emerald-600 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"

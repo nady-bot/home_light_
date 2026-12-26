@@ -27,6 +27,7 @@ import {
   fetchApprovedReviewsForProduct,
   submitProductReview,
 } from '../lib/firestoreStore';
+import { trackStoreMetric } from '../lib/siteAnalytics';
 import type { NavigateOptions, PageId } from '../types/navigation';
 import { ProductVisual } from '../components/ProductVisual';
 import { ProductCard } from '../components/ProductCard';
@@ -470,6 +471,7 @@ export function ProductDetailPage({
               href={whatsappInquiryUrl}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => trackStoreMetric('whatsappClicks')}
               className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 transition-colors"
             >
               <MessageCircle className="h-4 w-4" aria-hidden="true" />
