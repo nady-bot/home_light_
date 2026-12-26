@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BRANCHES,
   CATEGORIES,
@@ -398,6 +398,30 @@ export default function App() {
     return unsubscribe;
   }, []);
 
+  // Dedicated Admin-Only Experience: redirect straight to /admin on admin login,
+  // and return to storefront (/) on sign out.
+  const wasAdminRef = useRef(false);
+  useEffect(() => {
+    if (!authReady || checkingAdmin) return;
+    if (isAdmin && !wasAdminRef.current) {
+      wasAdminRef.current = true;
+      setIsCartOpen(false);
+      setIsWishlistOpen(false);
+      setCurrentPage('admin');
+      if (typeof window !== 'undefined' && window.location.pathname !== '/admin') {
+        window.history.replaceState(null, '', '/admin');
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    } else if (!isAdmin && wasAdminRef.current) {
+      wasAdminRef.current = false;
+      setCurrentPage('home');
+      if (typeof window !== 'undefined' && window.location.pathname === '/admin') {
+        window.history.replaceState(null, '', '/');
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  }, [authReady, checkingAdmin, isAdmin]);
+
   useEffect(() => {
     try {
       window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(cart));
@@ -599,103 +623,28 @@ export default function App() {
   };
 
   const cartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+  const isDedicatedAdminView = isAdmin;
 
   return (
     <div dir="rtl" className="min-h-screen flex flex-col bg-[#FAFAF8] text-zinc-900">
-      <TopBar
-        currentPage={currentPage}
-        cartCount={cartCount}
-        wishlistCount={wishlist.length}
-        storeSettings={storeSettings}
-        user={user}
-        isAdmin={isAdmin}
-        onSignIn={handleTopBarSignIn}
-        onSignOut={handleTopBarSignOut}
-        onNavigate={handleNavigate}
-        onOpenCart={() => setIsCartOpen(true)}
-        onOpenWishlist={() => setIsWishlistOpen(true)}
-      />
+      {!isDedicatedAdminView && (
+        <TopBar
+          currentPage={currentPage}
+          cartCount={cartCount}
+          wishlistCount={wishlist.length}
+          storeSettings={storeSettings}
+          user={user}
+          isAdmin={isAdmin}
+          onSignIn={handleTopBarSignIn}
+          onSignOut={handleTopBarSignOut}
+          onNavigate={handleNavigate}
+          onOpenCart={() => setIsCartOpen(true)}
+          onOpenWishlist={() => setIsWishlistOpen(true)}
+        />
+      )}
 
       <main className="flex-1">
-        {currentPage === 'home' && (
-          <HomePage
-            categories={categories}
-            products={products}
-            storeSettings={storeSettings}
-            wishlist={wishlist}
-            onToggleWishlist={handleToggleWishlist}
-            onNavigate={handleNavigate}
-            onQuickAdd={handleQuickAdd}
-          />
-        )}
-
-        {currentPage === 'shop' && (
-          <ShopPage
-            key={`${shopCategory}-${shopSearch}`}
-            categories={categories}
-            products={products}
-            initialCategory={shopCategory}
-            initialSearch={shopSearch}
-            wishlist={wishlist}
-            onToggleWishlist={handleToggleWishlist}
-            onNavigate={handleNavigate}
-            onQuickAdd={handleQuickAdd}
-          />
-        )}
-
-        {currentPage === 'product' && (
-          <ProductDetailPage
-            products={products}
-            productId={selectedProductId}
-            whatsappNumber={storeSettings.whatsappNumber}
-            wishlist={wishlist}
-            onToggleWishlist={handleToggleWishlist}
-            onAddToCart={handleAddToCart}
-            onNavigate={handleNavigate}
-            onQuickAdd={handleQuickAdd}
-          />
-        )}
-
-        {currentPage === 'packages' && (
-          <PackagesPage
-            packages={packages}
-            products={products}
-            onAddToCart={handleAddToCart}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {currentPage === 'services' && <ServicesPage services={services} />}
-
-        {currentPage === 'contact' && (
-          <ContactAndOrdersPage
-            recentOrders={recentOrders}
-            branches={branches}
-            user={user}
-            isAdmin={isAdmin}
-            storeSettings={storeSettings}
-            onReorder={handleReorder}
-            onOpenAdmin={() => handleNavigate('admin')}
-          />
-        )}
-
-        {currentPage === 'checkout' && (
-          <CheckoutPage
-            items={cart}
-            products={products}
-            shippingRates={shippingRates}
-            whatsappNumber={storeSettings.whatsappNumber}
-            onOrderConfirmed={handleOrderConfirmed}
-            onRefreshCatalog={refreshCatalog}
-            onNavigate={handleNavigate}
-          />
-        )}
-
-        {currentPage === 'policies' && (
-          <PoliciesPage onNavigate={handleNavigate} />
-        )}
-
-        {currentPage === 'admin' && (
+        {isDedicatedAdminView ? (
           <AdminPage
             user={user}
             authReady={authReady}
@@ -716,49 +665,156 @@ export default function App() {
             onRefreshCatalog={refreshCatalog}
             onNavigate={handleNavigate}
           />
+        ) : (
+          <>
+            {currentPage === 'home' && (
+              <HomePage
+                categories={categories}
+                products={products}
+                storeSettings={storeSettings}
+                wishlist={wishlist}
+                onToggleWishlist={handleToggleWishlist}
+                onNavigate={handleNavigate}
+                onQuickAdd={handleQuickAdd}
+              />
+            )}
+
+            {currentPage === 'shop' && (
+              <ShopPage
+                key={`${shopCategory}-${shopSearch}`}
+                categories={categories}
+                products={products}
+                initialCategory={shopCategory}
+                initialSearch={shopSearch}
+                wishlist={wishlist}
+                onToggleWishlist={handleToggleWishlist}
+                onNavigate={handleNavigate}
+                onQuickAdd={handleQuickAdd}
+              />
+            )}
+
+            {currentPage === 'product' && (
+              <ProductDetailPage
+                products={products}
+                productId={selectedProductId}
+                whatsappNumber={storeSettings.whatsappNumber}
+                wishlist={wishlist}
+                onToggleWishlist={handleToggleWishlist}
+                onAddToCart={handleAddToCart}
+                onNavigate={handleNavigate}
+                onQuickAdd={handleQuickAdd}
+              />
+            )}
+
+            {currentPage === 'packages' && (
+              <PackagesPage
+                packages={packages}
+                products={products}
+                onAddToCart={handleAddToCart}
+                onNavigate={handleNavigate}
+              />
+            )}
+
+            {currentPage === 'services' && <ServicesPage services={services} />}
+
+            {currentPage === 'contact' && (
+              <ContactAndOrdersPage
+                recentOrders={recentOrders}
+                branches={branches}
+                user={user}
+                isAdmin={isAdmin}
+                storeSettings={storeSettings}
+                onReorder={handleReorder}
+                onOpenAdmin={() => handleNavigate('admin')}
+              />
+            )}
+
+            {currentPage === 'checkout' && (
+              <CheckoutPage
+                items={cart}
+                products={products}
+                shippingRates={shippingRates}
+                whatsappNumber={storeSettings.whatsappNumber}
+                onOrderConfirmed={handleOrderConfirmed}
+                onRefreshCatalog={refreshCatalog}
+                onNavigate={handleNavigate}
+              />
+            )}
+
+            {currentPage === 'policies' && (
+              <PoliciesPage onNavigate={handleNavigate} />
+            )}
+
+            {currentPage === 'admin' && (
+              <AdminPage
+                user={user}
+                authReady={authReady}
+                isAdmin={isAdmin}
+                checkingAdmin={checkingAdmin}
+                categories={categories}
+                categoriesFromFirestore={categoriesFromFirestore}
+                products={products}
+                packages={packages}
+                shippingRates={shippingRates}
+                shippingFromFirestore={shippingFromFirestore}
+                branches={branches}
+                branchesFromFirestore={branchesFromFirestore}
+                services={services}
+                servicesFromFirestore={servicesFromFirestore}
+                storeSettings={storeSettings}
+                catalogFromFirestore={catalogFromFirestore}
+                onRefreshCatalog={refreshCatalog}
+                onNavigate={handleNavigate}
+              />
+            )}
+          </>
         )}
       </main>
 
-      <Footer
-        categories={categories}
-        storeSettings={storeSettings}
-        onNavigate={handleNavigate}
-      />
+      {!isDedicatedAdminView && (
+        <>
+          <Footer
+            categories={categories}
+            storeSettings={storeSettings}
+            onNavigate={handleNavigate}
+          />
 
-      <CartDrawer
-        isOpen={isCartOpen}
-        items={cart}
-        products={products}
-        freeShippingThreshold={storeSettings.freeShippingThreshold}
-        onClose={() => setIsCartOpen(false)}
-        onUpdateQty={handleUpdateQty}
-        onRemoveItem={handleRemoveItem}
-        onCheckout={() => {
-          setIsCartOpen(false);
-          handleNavigate('checkout');
-        }}
-        onNavigate={(page) => handleNavigate(page)}
-      />
+          <CartDrawer
+            isOpen={isCartOpen}
+            items={cart}
+            products={products}
+            freeShippingThreshold={storeSettings.freeShippingThreshold}
+            onClose={() => setIsCartOpen(false)}
+            onUpdateQty={handleUpdateQty}
+            onRemoveItem={handleRemoveItem}
+            onCheckout={() => {
+              setIsCartOpen(false);
+              handleNavigate('checkout');
+            }}
+            onNavigate={(page) => handleNavigate(page)}
+          />
 
-      <WishlistDrawer
-        isOpen={isWishlistOpen}
-        wishlist={wishlist}
-        products={products}
-        onClose={() => setIsWishlistOpen(false)}
-        onRemove={handleToggleWishlist}
-        onClearAll={handleClearWishlist}
-        onQuickAdd={(product) => {
-          handleQuickAdd(product);
-          setIsWishlistOpen(false);
-        }}
-        onNavigate={handleNavigate}
-      />
+          <WishlistDrawer
+            isOpen={isWishlistOpen}
+            wishlist={wishlist}
+            products={products}
+            onClose={() => setIsWishlistOpen(false)}
+            onRemove={handleToggleWishlist}
+            onClearAll={handleClearWishlist}
+            onQuickAdd={(product) => {
+              handleQuickAdd(product);
+              setIsWishlistOpen(false);
+            }}
+            onNavigate={handleNavigate}
+          />
 
-      {currentPage !== 'admin' && currentPage !== 'checkout' && (
-        <FloatingWhatsApp
-          whatsappNumber={storeSettings.whatsappNumber}
-          storeName={storeSettings.storeName}
-        />
+          {currentPage !== 'admin' && currentPage !== 'checkout' && (
+            <FloatingWhatsApp
+              whatsappNumber={storeSettings.whatsappNumber}
+              storeName={storeSettings.storeName}
+            />
+          )}
+        </>
       )}
     </div>
   );
