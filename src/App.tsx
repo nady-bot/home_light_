@@ -77,7 +77,7 @@ function parseLocationState(): ParsedRouteState {
   const params = new URLSearchParams(window.location.search);
   const q = params.get('q') ?? '';
 
-  if (path === '/admin') {
+  if (path === '/adminEsaf') {
     return { page: 'admin', category: 'all', searchQuery: '', productId: 'p-brass-pendant' };
   }
   if (path === '/packages') {
@@ -131,7 +131,7 @@ function buildPathForPage(
 ): string {
   switch (page) {
     case 'admin':
-      return '/admin';
+      return '/adminEsaf';
     case 'packages':
       return '/packages';
     case 'services':
@@ -271,7 +271,7 @@ export default function App() {
     );
   }, [storeSettings.gaMeasurementId, storeSettings.metaPixelId]);
 
-  // Support browser Back/Forward across all storefront routes + /admin
+  // Support browser Back/Forward across all storefront routes + /adminEsaf
   useEffect(() => {
     const handlePopState = () => {
       const next = parseLocationState();
@@ -407,7 +407,7 @@ export default function App() {
     return unsubscribe;
   }, []);
 
-  // Dedicated Admin-Only Experience: redirect straight to /admin on admin login,
+  // Dedicated Admin-Only Experience: redirect straight to /adminEsaf on admin login,
   // and return to storefront (/) on sign out.
   const wasAdminRef = useRef(false);
   useEffect(() => {
@@ -417,14 +417,14 @@ export default function App() {
       setIsCartOpen(false);
       setIsWishlistOpen(false);
       setCurrentPage('admin');
-      if (typeof window !== 'undefined' && window.location.pathname !== '/admin') {
-        window.history.replaceState(null, '', '/admin');
+      if (typeof window !== 'undefined' && window.location.pathname !== '/adminEsaf') {
+        window.history.replaceState(null, '', '/adminEsaf');
       }
       window.scrollTo({ top: 0, behavior: 'auto' });
     } else if (!isAdmin && wasAdminRef.current) {
       wasAdminRef.current = false;
       setCurrentPage('home');
-      if (typeof window !== 'undefined' && window.location.pathname === '/admin') {
+      if (typeof window !== 'undefined' && window.location.pathname === '/adminEsaf') {
         window.history.replaceState(null, '', '/');
       }
       window.scrollTo({ top: 0, behavior: 'auto' });

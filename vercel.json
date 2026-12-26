@@ -18,7 +18,7 @@
       ]
     },
     {
-      "source": "/(admin|checkout)",
+      "source": "/(adminEsaf|checkout)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
