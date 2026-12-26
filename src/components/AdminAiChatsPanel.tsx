@@ -74,7 +74,7 @@ export function AdminAiChatsPanel({
   const [health, setHealth] = useState<GroqHealthResponse | null>(null);
   const [loadingHealth, setLoadingHealth] = useState(false);
 
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
 
   const fetchHealth = async () => {
     setLoadingHealth(true);
@@ -141,7 +141,9 @@ export function AdminAiChatsPanel({
   }, [selectedSession?.id, selectedSession?.unreadForAdmin]);
 
   useEffect(() => {
-    threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [messages.length, selectedId]);
 
   const filteredSessions = useMemo(() => {
@@ -338,7 +340,7 @@ export function AdminAiChatsPanel({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="بحث بالاسم، الإيميل، الهاتف، أو الرسالة..."
-                className="h-9 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] pr-9 pl-3 text-xs focus:border-amber-700 focus:outline-none"
+                className="h-10 sm:h-9 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] pr-9 pl-3 text-base sm:text-xs focus:border-amber-700 focus:outline-none"
               />
             </div>
 
@@ -464,7 +466,7 @@ export function AdminAiChatsPanel({
 
         {/* Conversation Thread */}
         <section
-          className={`lg:col-span-7 rounded-2xl border border-zinc-200 bg-white overflow-hidden flex-col h-[78vh] max-h-[680px] ${
+          className={`lg:col-span-7 rounded-2xl border border-zinc-200 bg-white overflow-hidden flex-col h-[78dvh] max-h-[680px] ${
             mobileShowThread ? 'flex' : 'hidden lg:flex'
           }`}
         >
@@ -630,7 +632,10 @@ export function AdminAiChatsPanel({
               </div>
 
               {/* Messages */}
-              <div className="flex-1 overflow-y-auto bg-[#FAFAF8] p-4 space-y-3">
+              <div
+                ref={messagesContainerRef}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAFAF8] p-4 space-y-3"
+              >
                 {loadingMsgs ? (
                   <div className="flex items-center justify-center py-10 text-xs text-zinc-500 gap-2">
                     <Loader2 className="h-4 w-4 animate-spin text-amber-700" />
@@ -691,7 +696,6 @@ export function AdminAiChatsPanel({
                     );
                   })
                 )}
-                <div ref={threadEndRef} />
               </div>
 
               {/* Admin Reply Composer */}
@@ -718,17 +722,19 @@ export function AdminAiChatsPanel({
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    enterKeyHint="send"
+                    autoComplete="off"
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     placeholder="اكتب ردك هنا ليظهر للعميل فوراً داخل نفس الشات..."
                     maxLength={2000}
                     disabled={sending}
-                    className="h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none disabled:opacity-60"
+                    className="h-11 sm:h-10 flex-1 min-w-0 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs text-zinc-900 focus:border-emerald-600 focus:outline-none disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={sending || !replyText.trim()}
-                    className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-11 sm:h-10 shrink-0 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Send className="h-3.5 w-3.5 -scale-x-100" />
                     <span>{sending ? 'جارٍ الإرسال...' : 'إرسال رد'}</span>

@@ -70,9 +70,17 @@ export function FloatingAdminChat({
   const [mobileViewport, setMobileViewport] = useState<{
     height: number;
     offsetTop: number;
+    keyboardOpen: boolean;
   } | null>(null);
+  const baselineHeightRef = useRef<number>(0);
 
-  const threadEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
+
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  };
 
   const totalUnread = useMemo(
     () => sessions.reduce((sum, s) => sum + s.unreadForAdmin, 0),
@@ -112,6 +120,7 @@ export function FloatingAdminChat({
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') {
       setMobileViewport(null);
+      baselineHeightRef.current = 0;
       return;
     }
     const isMobile = () => window.innerWidth < 640;
@@ -125,14 +134,16 @@ export function FloatingAdminChat({
         return;
       }
       const vv = window.visualViewport;
-      if (vv) {
-        setMobileViewport({
-          height: Math.round(vv.height),
-          offsetTop: Math.round(vv.offsetTop),
-        });
-      } else {
-        setMobileViewport({ height: window.innerHeight, offsetTop: 0 });
+      const visibleHeight = vv ? Math.round(vv.height) : window.innerHeight;
+      const offsetTop = vv ? Math.round(vv.offsetTop) : 0;
+      if (baselineHeightRef.current === 0 || visibleHeight > baselineHeightRef.current) {
+        baselineHeightRef.current = Math.max(window.innerHeight, visibleHeight);
       }
+      setMobileViewport({
+        height: visibleHeight,
+        offsetTop,
+        keyboardOpen: baselineHeightRef.current - visibleHeight > 120,
+      });
     };
     updateViewport();
     window.addEventListener('resize', updateViewport);
@@ -170,9 +181,15 @@ export function FloatingAdminChat({
 
   useEffect(() => {
     if (view === 'thread') {
-      threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      scrollToBottom('smooth');
     }
   }, [messages.length, view, selectedId]);
+
+  useEffect(() => {
+    if (isOpen && view === 'thread' && mobileViewport?.keyboardOpen) {
+      scrollToBottom('auto');
+    }
+  }, [isOpen, view, mobileViewport?.height, mobileViewport?.keyboardOpen]);
 
   const filteredSessions = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -296,7 +313,7 @@ export function FloatingAdminChat({
                   onClick={() => void fetchHealth()}
                   aria-label="فحص حالة المساعد"
                   title="فحص حالة Groq"
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                  className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white"
                 >
                   <RefreshCw
                     className={`h-4 w-4 ${checkingHealth ? 'animate-spin' : ''}`}
@@ -308,9 +325,9 @@ export function FloatingAdminChat({
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="إغلاق صندوق المحادثات"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white"
+                className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-300 hover:bg-zinc-800 hover:text-white"
               >
-                <X className="h-4.5 w-4.5" aria-hidden="true" />
+                <X className="h-5 w-5 sm:h-4.5 sm:w-4.5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -540,7 +557,10 @@ export function FloatingAdminChat({
               </div>
 
               {/* Messages */}
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAFAF8] p-3.5 space-y-3">
+              <div
+                ref={messagesContainerRef}
+                className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAFAF8] p-3.5 space-y-3"
+              >
                 {loadingMsgs ? (
                   <div className="flex items-center justify-center py-8 gap-2 text-xs text-zinc-500">
                     <Loader2 className="h-4 w-4 animate-spin text-emerald-700" />
@@ -592,13 +612,16 @@ export function FloatingAdminChat({
                     );
                   })
                 )}
-                <div ref={threadEndRef} />
               </div>
 
               {/* Reply Input */}
               <form
                 onSubmit={handleSend}
-                className="shrink-0 border-t border-zinc-200 bg-white p-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-2.5 space-y-1.5"
+                className={`shrink-0 border-t border-zinc-200 bg-white p-2.5 space-y-1.5 ${
+                  mobileViewport?.keyboardOpen
+                    ? 'pb-2.5'
+                    : 'pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-2.5'
+                }`}
               >
                 <label className="inline-flex items-center gap-1.5 text-[11px] text-zinc-600 cursor-pointer">
                   <input
@@ -612,17 +635,17 @@ export function FloatingAdminChat({
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
+                    enterKeyHint="send"
+                    autoComplete="off"
                     value={replyText}
                     onChange={(e) => setReplyText(e.target.value)}
                     onFocus={() => {
-                      window.setTimeout(() => {
-                        threadEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-                      }, 260);
+                      window.setTimeout(() => scrollToBottom('smooth'), 250);
                     }}
                     placeholder="اكتب ردك للعميل..."
                     maxLength={2000}
                     disabled={sending}
-                    className="h-11 sm:h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs focus:border-emerald-600 focus:outline-none"
+                    className="h-11 sm:h-10 flex-1 min-w-0 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs focus:border-emerald-600 focus:outline-none"
                   />
                   <button
                     type="submit"
@@ -646,7 +669,7 @@ export function FloatingAdminChat({
         aria-expanded={isOpen}
         aria-label={isOpen ? 'إغلاق محادثات العملاء' : 'فتح محادثات العملاء'}
         title="محادثات العملاء"
-        className={`fixed bottom-5 right-4 sm:right-5 z-30 h-13 w-13 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 ${
+        className={`fixed bottom-[calc(20px+env(safe-area-inset-bottom))] sm:bottom-5 right-4 sm:right-5 z-30 h-13 w-13 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 ${
           isOpen ? 'hidden sm:inline-flex bg-amber-700 text-white' : 'inline-flex bg-emerald-600 text-white hover:bg-emerald-700'
         }`}
       >

@@ -253,7 +253,7 @@ export function FloatingAiChat({
   const [hasNewAdminReply, setHasNewAdminReply] = useState(false);
   const lastAdminCountRef = useRef(0);
 
-  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const welcomeMessage: LocalMessage = {
@@ -329,88 +329,84 @@ export function FloatingAiChat({
       : localFallback),
   ];
 
-  // Track mobile keyboard offset via visualViewport so the floating card sits flush on top of the keyboard with zero gap
-  const [mobileLayout, setMobileLayout] = useState<{
-    bottom: number;
-    maxHeight: number;
+  // Full-screen mobile viewport handling via visualViewport so the sheet adapts cleanly to iOS/Android keyboards
+  const [mobileViewport, setMobileViewport] = useState<{
+    height: number;
+    offsetTop: number;
     keyboardOpen: boolean;
   } | null>(null);
-  const [isInputFocused, setIsInputFocused] = useState(false);
   const baselineHeightRef = useRef<number>(0);
+
+  const scrollToBottom = (behavior: ScrollBehavior = 'smooth') => {
+    const el = messagesContainerRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior });
+  };
 
   useEffect(() => {
     if (!isOpen || typeof window === 'undefined') {
-      setMobileLayout(null);
-      setIsInputFocused(false);
+      setMobileViewport(null);
       baselineHeightRef.current = 0;
       return;
     }
 
     const isMobile = () => window.innerWidth < 640;
+    const prevOverflow = document.body.style.overflow;
+    if (isMobile()) {
+      document.body.style.overflow = 'hidden';
+    }
 
-    const updateLayout = () => {
+    const updateViewport = () => {
       if (!isMobile()) {
-        setMobileLayout(null);
+        setMobileViewport(null);
         return;
       }
 
       const vv = window.visualViewport;
-      const visibleHeight = vv ? vv.height : window.innerHeight;
-      const offsetTop = vv ? vv.offsetTop : 0;
+      const visibleHeight = vv ? Math.round(vv.height) : window.innerHeight;
+      const offsetTop = vv ? Math.round(vv.offsetTop) : 0;
 
-      // Capture the tallest visible height seen (when keyboard is closed)
-      const currentFull = Math.max(window.innerHeight, visibleHeight);
-      if (baselineHeightRef.current === 0 || currentFull > baselineHeightRef.current) {
-        baselineHeightRef.current = currentFull;
+      if (baselineHeightRef.current === 0 || visibleHeight > baselineHeightRef.current) {
+        baselineHeightRef.current = Math.max(window.innerHeight, visibleHeight);
       }
 
-      // Distance from bottom of layout viewport to top of the keyboard
-      const viewportInset = vv
-        ? Math.max(0, Math.round(window.innerHeight - (visibleHeight + offsetTop)))
-        : 0;
-      const heightDrop = baselineHeightRef.current - visibleHeight;
-      const keyboardOpen =
-        isInputFocused || viewportInset > 80 || heightDrop > 120;
-
-      if (keyboardOpen) {
-        // Sit flush directly on top of the keyboard (zero gap)
-        setMobileLayout({
-          bottom: viewportInset,
-          maxHeight: Math.max(220, Math.round(visibleHeight - 10)),
-          keyboardOpen: true,
-        });
-      } else {
-        // Keyboard closed: clear the mobile bottom nav bar cleanly
-        setMobileLayout({
-          bottom: 74,
-          maxHeight: Math.max(300, Math.min(480, Math.round(visibleHeight - 96))),
-          keyboardOpen: false,
-        });
-      }
+      const keyboardOpen = baselineHeightRef.current - visibleHeight > 120;
+      setMobileViewport({
+        height: visibleHeight,
+        offsetTop,
+        keyboardOpen,
+      });
     };
 
-    updateLayout();
-    window.addEventListener('resize', updateLayout);
-    window.visualViewport?.addEventListener('resize', updateLayout);
-    window.visualViewport?.addEventListener('scroll', updateLayout);
+    updateViewport();
+    window.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('resize', updateViewport);
+    window.visualViewport?.addEventListener('scroll', updateViewport);
 
     return () => {
-      window.removeEventListener('resize', updateLayout);
-      window.visualViewport?.removeEventListener('resize', updateLayout);
-      window.visualViewport?.removeEventListener('scroll', updateLayout);
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('resize', updateViewport);
+      window.visualViewport?.removeEventListener('scroll', updateViewport);
     };
-  }, [isOpen, isInputFocused]);
+  }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
       setHasNewAdminReply(false);
-      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      scrollToBottom('smooth');
       // Auto-focus only on desktop so mobile keyboard does not immediately jump up
       if (typeof window !== 'undefined' && window.innerWidth >= 640) {
         window.setTimeout(() => inputRef.current?.focus(), 120);
       }
     }
   }, [isOpen, displayMessages.length, loading]);
+
+  useEffect(() => {
+    if (isOpen && mobileViewport?.keyboardOpen) {
+      scrollToBottom('auto');
+    }
+  }, [isOpen, mobileViewport?.height, mobileViewport?.keyboardOpen]);
 
   const handleInternalNavigate = (href: string) => {
     const resolved = resolveInternalRoute(href);
@@ -608,7 +604,7 @@ export function FloatingAiChat({
     // Keep the exact same device-linked session so returning messages stay in one thread for Admin
     setLocalFallback([]);
     setInput('');
-    scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    scrollToBottom('smooth');
   };
 
   return (
@@ -617,18 +613,17 @@ export function FloatingAiChat({
         <section
           aria-label={`مساعد ${storeSettings.storeName} الذكي`}
           style={
-            mobileLayout
+            mobileViewport
               ? {
-                  bottom: `${mobileLayout.bottom}px`,
-                  maxHeight: `${mobileLayout.maxHeight}px`,
-                  height: `${Math.min(480, mobileLayout.maxHeight)}px`,
+                  height: `${mobileViewport.height}px`,
+                  top: `${mobileViewport.offsetTop}px`,
                 }
               : undefined
           }
-          className="fixed bottom-[74px] right-3 left-3 z-50 flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl sm:left-auto sm:bottom-20 sm:right-5 sm:z-40 sm:h-[500px] sm:max-h-[calc(100vh-7rem)] sm:w-[375px]"
+          className="fixed inset-x-0 top-0 bottom-0 z-50 flex flex-col overflow-hidden bg-white sm:inset-auto sm:bottom-20 sm:right-5 sm:z-40 sm:h-[500px] sm:max-h-[calc(100vh-7rem)] sm:w-[375px] sm:rounded-2xl sm:border sm:border-zinc-200 sm:shadow-2xl"
         >
           {/* Header */}
-          <div className="shrink-0 flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 text-white">
+          <div className="shrink-0 flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:pt-3 text-white">
             <div className="flex items-center gap-2.5 min-w-0">
               <span
                 className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-white ${
@@ -661,7 +656,7 @@ export function FloatingAiChat({
                 onClick={handleResetChat}
                 aria-label="بدء محادثة جديدة"
                 title="محادثة جديدة"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
+                className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
               >
                 <RotateCcw className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -669,9 +664,9 @@ export function FloatingAiChat({
                 type="button"
                 onClick={() => setIsOpen(false)}
                 aria-label="إغلاق المحادثة"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
+                className="inline-flex h-9 w-9 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -689,7 +684,10 @@ export function FloatingAiChat({
           )}
 
           {/* Messages */}
-          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAFAF8] p-4 space-y-3">
+          <div
+            ref={messagesContainerRef}
+            className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#FAFAF8] p-3.5 sm:p-4 space-y-3"
+          >
             {displayMessages.map((msg) => {
               const isUser = msg.sender === 'user';
               const isAdminReply = msg.sender === 'admin';
@@ -751,16 +749,15 @@ export function FloatingAiChat({
               </div>
             )}
 
-            <div ref={scrollEndRef} />
           </div>
 
           {/* Direct Contact Bar */}
-          <div className="shrink-0 flex items-center justify-between gap-2 border-t border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[11px] text-zinc-600">
-            <span>تحتاج مساعدة من الإدارة؟</span>
+          <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-t border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[11px] text-zinc-600">
+            <span className="whitespace-nowrap">تحتاج مساعدة من الإدارة؟</span>
             <div className="flex items-center gap-1.5 shrink-0">
               <a
                 href={cleanPhoneHref}
-                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 font-semibold text-zinc-800 hover:bg-zinc-100"
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 sm:px-2 sm:py-1 font-semibold text-zinc-800 hover:bg-zinc-100"
               >
                 <Phone className="h-3 w-3 text-amber-700" aria-hidden="true" />
                 <span dir="ltr">{storeSettings.phonePrimary}</span>
@@ -770,7 +767,7 @@ export function FloatingAiChat({
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => trackStoreMetric('whatsappClicks')}
-                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100"
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 sm:px-2 sm:py-1 font-semibold text-emerald-800 hover:bg-emerald-100"
               >
                 <MessageCircle className="h-3 w-3" aria-hidden="true" />
                 <span>واتساب</span>
@@ -781,21 +778,21 @@ export function FloatingAiChat({
           {/* Input Form */}
           <form
             onSubmit={handleSubmit}
-            className="shrink-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
+            className={`shrink-0 flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5 ${
+              mobileViewport?.keyboardOpen
+                ? 'pb-2.5'
+                : 'pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:pb-2.5'
+            }`}
           >
             <input
               ref={inputRef}
               type="text"
+              enterKeyHint="send"
+              autoComplete="off"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onFocus={() => {
-                setIsInputFocused(true);
-                window.setTimeout(() => {
-                  scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-                }, 260);
-              }}
-              onBlur={() => {
-                window.setTimeout(() => setIsInputFocused(false), 120);
+                window.setTimeout(() => scrollToBottom('smooth'), 250);
               }}
               placeholder={
                 sessionMode === 'admin'
@@ -807,7 +804,7 @@ export function FloatingAiChat({
               maxLength={800}
               disabled={loading || sessionMode === 'closed'}
               aria-label="اكتب سؤالك للمساعد الذكي"
-              className="h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none disabled:opacity-60"
+              className="h-11 sm:h-10 flex-1 min-w-0 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-base sm:text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none disabled:opacity-60"
             />
             <button
               type="submit"
@@ -828,7 +825,7 @@ export function FloatingAiChat({
         aria-expanded={isOpen}
         aria-label={isOpen ? 'إغلاق المساعد الذكي' : 'افتح المساعد الذكي'}
         title={`مساعد ${storeSettings.storeName} الذكي`}
-        className={`fixed bottom-20 sm:bottom-5 right-4 sm:right-5 z-30 h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
+        className={`fixed bottom-[calc(74px+env(safe-area-inset-bottom))] sm:bottom-5 right-4 sm:right-5 z-30 h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
           isOpen ? 'hidden sm:inline-flex' : 'inline-flex'
         } ${
           isOpen
