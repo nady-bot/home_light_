@@ -14,6 +14,7 @@ interface ShopPageProps {
   initialCategory: CategoryId | 'all';
   initialSearch: string;
   wishlist: string[];
+  whatsappNumber?: string;
   onToggleWishlist: (productId: string) => void;
   onNavigate: (page: PageId, options?: NavigateOptions) => void;
   onQuickAdd: (product: Product) => void;
@@ -30,6 +31,7 @@ export function ShopPage({
   initialCategory,
   initialSearch,
   wishlist,
+  whatsappNumber,
   onToggleWishlist,
   onNavigate,
   onQuickAdd,
@@ -215,6 +217,7 @@ export function ShopPage({
                 key={product.id}
                 product={product}
                 isWishlisted={wishlist.includes(product.id)}
+                whatsappNumber={whatsappNumber}
                 onToggleWishlist={onToggleWishlist}
                 onSelectProduct={(id) => onNavigate('product', { productId: id })}
                 onQuickAdd={onQuickAdd}

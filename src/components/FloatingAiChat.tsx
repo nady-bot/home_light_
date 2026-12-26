@@ -1,0 +1,535 @@
+import {
+  Loader2,
+  MessageCircle,
+  MessageSquareText,
+  Phone,
+  RotateCcw,
+  Send,
+  X,
+} from 'lucide-react';
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import {
+  buildWhatsAppUrl,
+  type BranchInfo,
+  type CategoryInfo,
+  type HomePackage,
+  type Product,
+  type ServiceItem,
+  type ShippingRate,
+  type StoreSettings,
+} from '../data/storeData';
+import { buildLiveStoreContext } from '../lib/storeContext';
+import type { NavigateOptions, PageId } from '../types/navigation';
+
+interface FloatingAiChatProps {
+  storeSettings: StoreSettings;
+  categories: CategoryInfo[];
+  products: Product[];
+  packages: HomePackage[];
+  services: ServiceItem[];
+  shippingRates: ShippingRate[];
+  branches: BranchInfo[];
+  onNavigate: (page: PageId, options?: NavigateOptions) => void;
+}
+
+interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  isError?: boolean;
+}
+
+const STARTER_PROMPTS = [
+  'إيه العروض والخصومات المتاحة؟',
+  'رشحلي إضاءة لغرفة المعيشة',
+  'تفاصيل الشحن والضمان',
+  'عايز أتواصل مع الإدارة',
+];
+
+function isSafeInternalPath(href: string): boolean {
+  return href.startsWith('/') && !href.startsWith('//') && !href.includes('\\');
+}
+
+function isSafeExternalLink(href: string): boolean {
+  return (
+    href.startsWith('https://wa.me/') ||
+    href.startsWith('https://api.whatsapp.com/') ||
+    href.startsWith('tel:')
+  );
+}
+
+function resolveInternalRoute(
+  rawPath: string
+): { page: PageId; options?: NavigateOptions } | null {
+  const [pathname, query = ''] = rawPath.split('?');
+  const path = pathname.replace(/\/+$/, '') || '/';
+  const params = new URLSearchParams(query);
+  const q = params.get('q') ?? undefined;
+
+  if (path === '/') return { page: 'home' };
+  if (path === '/shop') return { page: 'shop', options: { category: 'all', searchQuery: q ?? '' } };
+  if (path.startsWith('/shop/')) {
+    const category = decodeURIComponent(path.slice('/shop/'.length));
+    return { page: 'shop', options: { category: category || 'all', searchQuery: q ?? '' } };
+  }
+  if (path.startsWith('/product/')) {
+    const productId = decodeURIComponent(path.slice('/product/'.length));
+    if (productId) return { page: 'product', options: { productId } };
+  }
+  if (path === '/packages') return { page: 'packages' };
+  if (path === '/services') return { page: 'services' };
+  if (path === '/orders' || path === '/contact') return { page: 'contact' };
+  if (path === '/checkout') return { page: 'checkout' };
+  if (path === '/policies') return { page: 'policies' };
+  return null;
+}
+
+function renderBoldText(text: string, keyPrefix: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={`${keyPrefix}-b-${idx}`} className="font-semibold text-zinc-950">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <Fragment key={`${keyPrefix}-t-${idx}`}>{part}</Fragment>;
+  });
+}
+
+function renderSafeMessageContent(
+  content: string,
+  onInternalNavigate: (href: string) => void
+): ReactNode {
+  const lines = content.split('\n');
+  const tokenRegex =
+    /(\[[^\]]+\]\([^)\s]+\)|https:\/\/wa\.me\/[^\s)]+|tel:[+\d]+)/g;
+
+  return (
+    <div className="space-y-1.5 text-[13px] leading-relaxed break-words">
+      {lines.map((line, lineIdx) => {
+        if (!line.trim()) {
+          return <div key={`ln-${lineIdx}`} className="h-1" />;
+        }
+
+        const segments: ReactNode[] = [];
+        let lastIndex = 0;
+        let match: RegExpExecArray | null;
+        tokenRegex.lastIndex = 0;
+
+        while ((match = tokenRegex.exec(line)) !== null) {
+          if (match.index > lastIndex) {
+            segments.push(
+              ...renderBoldText(
+                line.slice(lastIndex, match.index),
+                `l${lineIdx}-p${lastIndex}`
+              )
+            );
+          }
+
+          const token = match[0];
+          const mdMatch = token.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/);
+
+          if (mdMatch) {
+            const label = mdMatch[1];
+            const href = mdMatch[2];
+            if (isSafeInternalPath(href)) {
+              segments.push(
+                <button
+                  key={`l${lineIdx}-m${match.index}`}
+                  type="button"
+                  onClick={() => onInternalNavigate(href)}
+                  className="inline font-semibold text-amber-800 underline decoration-amber-700/50 underline-offset-2 hover:text-amber-900"
+                >
+                  {label}
+                </button>
+              );
+            } else if (isSafeExternalLink(href)) {
+              const isWa = href.includes('wa.me') || href.includes('whatsapp.com');
+              segments.push(
+                <a
+                  key={`l${lineIdx}-e${match.index}`}
+                  href={href}
+                  target={isWa ? '_blank' : undefined}
+                  rel={isWa ? 'noopener noreferrer' : undefined}
+                  className={`inline font-semibold underline underline-offset-2 ${
+                    isWa
+                      ? 'text-emerald-700 decoration-emerald-600/50 hover:text-emerald-800'
+                      : 'text-amber-800 decoration-amber-700/50 hover:text-amber-900'
+                  }`}
+                >
+                  {label}
+                </a>
+              );
+            } else {
+              segments.push(
+                <Fragment key={`l${lineIdx}-x${match.index}`}>{label}</Fragment>
+              );
+            }
+          } else if (isSafeExternalLink(token)) {
+            const isWa = token.includes('wa.me');
+            segments.push(
+              <a
+                key={`l${lineIdx}-u${match.index}`}
+                href={token}
+                target={isWa ? '_blank' : undefined}
+                rel={isWa ? 'noopener noreferrer' : undefined}
+                dir="ltr"
+                className={`inline font-semibold underline underline-offset-2 ${
+                  isWa
+                    ? 'text-emerald-700 decoration-emerald-600/50 hover:text-emerald-800'
+                    : 'text-amber-800 decoration-amber-700/50 hover:text-amber-900'
+                }`}
+              >
+                {isWa ? 'تواصل عبر واتساب' : token.replace(/^tel:/, '')}
+              </a>
+            );
+          }
+
+          lastIndex = match.index + token.length;
+        }
+
+        if (lastIndex < line.length) {
+          segments.push(
+            ...renderBoldText(line.slice(lastIndex), `l${lineIdx}-end`)
+          );
+        }
+
+        return <p key={`ln-${lineIdx}`}>{segments}</p>;
+      })}
+    </div>
+  );
+}
+
+export function FloatingAiChat({
+  storeSettings,
+  categories,
+  products,
+  packages,
+  services,
+  shippingRates,
+  branches,
+  onNavigate,
+}: FloatingAiChatProps) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [
+    {
+      id: 'welcome',
+      role: 'assistant',
+      content: `أهلاً بك في ${storeSettings.storeName}! أنا المساعد الذكي للمتجر، أقدر أساعدك في البحث عن المنتجات والأسعار والعروض أو خدمات التركيب والشحن، أو أوصّلك بالإدارة مباشرة.`,
+    },
+  ]);
+
+  const scrollEndRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const liveContext = useMemo(
+    () =>
+      buildLiveStoreContext({
+        storeSettings,
+        categories,
+        products,
+        packages,
+        services,
+        shippingRates,
+        branches,
+      }),
+    [storeSettings, categories, products, packages, services, shippingRates, branches]
+  );
+
+  const whatsappUrl = buildWhatsAppUrl(
+    storeSettings.whatsappNumber,
+    `مرحباً ${storeSettings.storeName}، أرغب في التواصل مع الإدارة.`
+  );
+  const cleanPhoneHref = `tel:${storeSettings.phonePrimary.replace(/[^+\d]/g, '')}`;
+
+  useEffect(() => {
+    if (isOpen) {
+      scrollEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+      window.setTimeout(() => inputRef.current?.focus(), 120);
+    }
+  }, [isOpen, messages, loading]);
+
+  const handleInternalNavigate = (href: string) => {
+    const resolved = resolveInternalRoute(href);
+    if (!resolved) return;
+    onNavigate(resolved.page, resolved.options);
+    if (typeof window !== 'undefined' && window.innerWidth < 640) {
+      setIsOpen(false);
+    }
+  };
+
+  const sendMessage = async (rawText: string) => {
+    const text = rawText.trim();
+    if (!text || loading) return;
+
+    const userMsg: ChatMessage = {
+      id: `u-${Date.now()}`,
+      role: 'user',
+      content: text,
+    };
+
+    const nextHistory = [...messages, userMsg];
+    setMessages(nextHistory);
+    setInput('');
+    setLoading(true);
+
+    try {
+      const apiMessages = nextHistory
+        .filter((m) => !m.isError)
+        .slice(-10)
+        .map((m) => ({ role: m.role, content: m.content }));
+
+      const res = await fetch('/api/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          messages: apiMessages,
+          context: liveContext,
+        }),
+      });
+
+      const data = (await res.json().catch(() => ({}))) as {
+        reply?: string;
+        error?: string;
+      };
+
+      if (!res.ok || !data.reply) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `err-${Date.now()}`,
+            role: 'assistant',
+            isError: true,
+            content:
+              data.error ||
+              'تعذر الاتصال بالمساعد الذكي حالياً. يمكنك التواصل معنا مباشرة هاتفياً أو عبر واتساب.',
+          },
+        ]);
+        return;
+      }
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          role: 'assistant',
+          content: data.reply as string,
+        },
+      ]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `err-${Date.now()}`,
+          role: 'assistant',
+          isError: true,
+          content:
+            'حدث مشكلة في الاتصال بالشبكة. يمكنك التواصل مع الإدارة مباشرة عبر الأرقام بالأسفل أو واتساب.',
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    void sendMessage(input);
+  };
+
+  const handleResetChat = () => {
+    setMessages([
+      {
+        id: `welcome-${Date.now()}`,
+        role: 'assistant',
+        content: `أهلاً بك في ${storeSettings.storeName}! اسألني عن أي منتج أو سعر أو عرض أو خدمة داخل المتجر.`,
+      },
+    ]);
+  };
+
+  return (
+    <>
+      {isOpen && (
+        <section
+          aria-label={`مساعد ${storeSettings.storeName} الذكي`}
+          className="fixed bottom-32 sm:bottom-36 right-4 sm:right-5 z-40 flex h-[500px] max-h-[calc(100vh-10rem)] w-[calc(100vw-2rem)] sm:w-[375px] flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-2xl"
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between gap-3 bg-zinc-900 px-4 py-3 text-white">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-700 text-white">
+                <MessageSquareText className="h-4.5 w-4.5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <h2 className="truncate text-sm font-bold leading-tight">
+                  مساعد {storeSettings.storeName}
+                </h2>
+                <p className="truncate text-[11px] text-zinc-300">
+                  إجابات فورية عن المنتجات والخدمات
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={handleResetChat}
+                aria-label="بدء محادثة جديدة"
+                title="محادثة جديدة"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsOpen(false)}
+                aria-label="إغلاق المحادثة"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition-colors hover:bg-zinc-800 hover:text-white"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto bg-[#FAFAF8] p-4 space-y-3">
+            {messages.map((msg) => {
+              const isUser = msg.role === 'user';
+              return (
+                <div
+                  key={msg.id}
+                  className={`flex ${isUser ? 'justify-start' : 'justify-end'}`}
+                >
+                  <div
+                    className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 shadow-xs ${
+                      isUser
+                        ? 'bg-zinc-900 text-white rounded-br-md'
+                        : msg.isError
+                          ? 'border border-red-200 bg-red-50 text-red-900 rounded-bl-md'
+                          : 'border border-zinc-200 bg-white text-zinc-800 rounded-bl-md'
+                    }`}
+                  >
+                    {isUser ? (
+                      <p className="text-[13px] leading-relaxed whitespace-pre-wrap">
+                        {msg.content}
+                      </p>
+                    ) : (
+                      renderSafeMessageContent(msg.content, handleInternalNavigate)
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+
+            {messages.length === 1 && !loading && (
+              <div className="pt-1 flex flex-wrap gap-1.5">
+                {STARTER_PROMPTS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void sendMessage(prompt)}
+                    className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 text-[11px] font-medium text-zinc-700 transition-colors hover:border-amber-700 hover:bg-amber-50 hover:text-amber-900"
+                  >
+                    {prompt}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {loading && (
+              <div className="flex justify-end">
+                <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-md border border-zinc-200 bg-white px-3.5 py-2.5 text-xs text-zinc-600 shadow-xs">
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-700" aria-hidden="true" />
+                  <span>جارٍ البحث في بيانات المتجر...</span>
+                </div>
+              </div>
+            )}
+
+            <div ref={scrollEndRef} />
+          </div>
+
+          {/* Direct Contact Bar */}
+          <div className="flex items-center justify-between gap-2 border-t border-zinc-200 bg-zinc-50 px-3 py-1.5 text-[11px] text-zinc-600">
+            <span>تحتاج مساعدة من الإدارة؟</span>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <a
+                href={cleanPhoneHref}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 font-semibold text-zinc-800 hover:bg-zinc-100"
+              >
+                <Phone className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                <span dir="ltr">{storeSettings.phonePrimary}</span>
+              </a>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 font-semibold text-emerald-800 hover:bg-emerald-100"
+              >
+                <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                <span>واتساب</span>
+              </a>
+            </div>
+          </div>
+
+          {/* Input Form */}
+          <form
+            onSubmit={handleSubmit}
+            className="flex items-center gap-2 border-t border-zinc-200 bg-white p-2.5"
+          >
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="اسأل عن منتج، سعر، عرض، أو خدمة..."
+              maxLength={800}
+              disabled={loading}
+              aria-label="اكتب سؤالك للمساعد الذكي"
+              className="h-10 flex-1 rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-xs text-zinc-900 placeholder:text-zinc-400 focus:border-amber-700 focus:outline-none disabled:opacity-60"
+            />
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              aria-label="إرسال الرسالة"
+              className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-zinc-900 text-white transition-colors hover:bg-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              <Send className="h-4 w-4 -scale-x-100" aria-hidden="true" />
+            </button>
+          </form>
+        </section>
+      )}
+
+      {/* Floating Right Launcher Button */}
+      <button
+        type="button"
+        onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        aria-label={isOpen ? 'إغلاق المساعد الذكي' : 'افتح المساعد الذكي'}
+        title={`مساعد ${storeSettings.storeName} الذكي`}
+        className={`fixed bottom-16 sm:bottom-20 right-5 z-30 inline-flex h-12 w-12 items-center justify-center rounded-full shadow-lg transition-transform duration-200 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-700 focus-visible:ring-offset-2 ${
+          isOpen
+            ? 'bg-amber-700 text-white hover:bg-amber-800'
+            : 'bg-zinc-900 text-white hover:bg-amber-700'
+        }`}
+      >
+        {isOpen ? (
+          <X className="h-5 w-5 shrink-0" aria-hidden="true" />
+        ) : (
+          <MessageSquareText className="h-5 w-5 shrink-0" aria-hidden="true" />
+        )}
+      </button>
+    </>
+  );
+}

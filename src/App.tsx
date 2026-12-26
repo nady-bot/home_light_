@@ -42,7 +42,7 @@ import { injectAnalyticsScripts } from './lib/analytics';
 import { TopBar } from './components/TopBar';
 import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
-import { FloatingWhatsApp } from './components/FloatingWhatsApp';
+import { FloatingAiChat } from './components/FloatingAiChat';
 import { Footer } from './components/Footer';
 import { HomePage } from './pages/HomePage';
 import { ShopPage } from './pages/ShopPage';
@@ -109,6 +109,15 @@ function parseLocationState(): ParsedRouteState {
       category: 'all',
       searchQuery: '',
       productId: id || 'p-brass-pendant',
+    };
+  }
+  const productQueryId = params.get('product')?.trim();
+  if (productQueryId) {
+    return {
+      page: 'product',
+      category: 'all',
+      searchQuery: '',
+      productId: productQueryId,
     };
   }
   return { page: 'home', category: 'all', searchQuery: '', productId: 'p-brass-pendant' };
@@ -687,6 +696,7 @@ export default function App() {
                 initialCategory={shopCategory}
                 initialSearch={shopSearch}
                 wishlist={wishlist}
+                whatsappNumber={storeSettings.whatsappNumber}
                 onToggleWishlist={handleToggleWishlist}
                 onNavigate={handleNavigate}
                 onQuickAdd={handleQuickAdd}
@@ -809,9 +819,15 @@ export default function App() {
           />
 
           {currentPage !== 'admin' && currentPage !== 'checkout' && (
-            <FloatingWhatsApp
-              whatsappNumber={storeSettings.whatsappNumber}
-              storeName={storeSettings.storeName}
+            <FloatingAiChat
+              storeSettings={storeSettings}
+              categories={categories}
+              products={products}
+              packages={packages}
+              services={services}
+              shippingRates={shippingRates}
+              branches={branches}
+              onNavigate={handleNavigate}
             />
           )}
         </>

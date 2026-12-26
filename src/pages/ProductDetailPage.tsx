@@ -13,11 +13,16 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
-  buildWhatsAppUrl,
   formatEGP,
   type Product,
   type ProductReview,
 } from '../data/storeData';
+import {
+  buildProductAbsoluteUrl,
+  buildProductInquiryWhatsAppUrl,
+  buildProductShareText,
+  shareOrCopyProduct,
+} from '../lib/productLinks';
 import {
   fetchApprovedReviewsForProduct,
   submitProductReview,
@@ -124,14 +129,14 @@ export function ProductDetailPage({
       ? product.visual
       : { type: 'photo' as const, src: galleryList[activeImageIndex] ?? '' };
 
-  const currentUrl =
-    typeof window !== 'undefined' ? window.location.href : '';
-  const whatsappInquiryUrl = buildWhatsAppUrl(
+  const productUrl = buildProductAbsoluteUrl(product.id);
+  const whatsappInquiryUrl = buildProductInquiryWhatsAppUrl(
     whatsappNumber,
-    `مرحباً هوم لايت، أود الاستفسار عن المنتج:\n- ${product.name}\n- الكود: ${product.sku}\n- الخيار: ${selectedVariant}\n- السعر: ${formatEGP(product.price)}\n${currentUrl}`
+    product,
+    selectedVariant
   );
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(
-    `${product.name} — ${formatEGP(product.price)}\n${currentUrl}`
+    buildProductShareText(product)
   )}`;
 
   const handleAdd = () => {
@@ -142,14 +147,20 @@ export function ProductDetailPage({
   };
 
   const handleCopyShareLink = async () => {
-    try {
-      if (typeof navigator !== 'undefined' && navigator.clipboard) {
-        await navigator.clipboard.writeText(window.location.href);
-        setCopiedLink(true);
-        window.setTimeout(() => setCopiedLink(false), 2000);
+    const result = await shareOrCopyProduct(product);
+    if (result === 'copied') {
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2000);
+    } else if (result === 'failed') {
+      try {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(productUrl);
+          setCopiedLink(true);
+          window.setTimeout(() => setCopiedLink(false), 2000);
+        }
+      } catch {
+        // ignore clipboard errors in restricted contexts
       }
-    } catch {
-      // ignore clipboard errors in restricted contexts
     }
   };
 
@@ -239,7 +250,7 @@ export function ProductDetailPage({
             ) : (
               <>
                 <Share2 className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>نسخ الرابط</span>
+                <span>مشاركة / نسخ الرابط</span>
               </>
             )}
           </button>
@@ -648,6 +659,7 @@ export function ProductDetailPage({
                 key={rel.id}
                 product={rel}
                 isWishlisted={wishlist.includes(rel.id)}
+                whatsappNumber={whatsappNumber}
                 onToggleWishlist={onToggleWishlist}
                 onSelectProduct={(id) => onNavigate('product', { productId: id })}
                 onQuickAdd={onQuickAdd}

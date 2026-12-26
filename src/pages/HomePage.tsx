@@ -246,6 +246,7 @@ export function HomePage({
               key={product.id}
               product={product}
               isWishlisted={wishlist.includes(product.id)}
+              whatsappNumber={storeSettings.whatsappNumber}
               onToggleWishlist={onToggleWishlist}
               onSelectProduct={(id) => onNavigate('product', { productId: id })}
               onQuickAdd={onQuickAdd}
