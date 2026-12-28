@@ -9,6 +9,7 @@ export type PageId =
   | 'contact'
   | 'checkout'
   | 'policies'
+  | 'calculator'
   | 'admin';
 
 export interface CartItem {

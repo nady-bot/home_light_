@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { handleGroqChat } from './api/chat.ts';
 import notifyOrderHandler from './api/notify-order.ts';
+import ogHandler from './api/og.ts';
 
 dotenv.config();
 
@@ -28,6 +29,10 @@ async function startServer() {
 
   app.post('/api/notify-order', async (req, res) => {
     await notifyOrderHandler(req, res);
+  });
+
+  app.get('/api/og', async (req, res) => {
+    await ogHandler(req, res);
   });
 
   if (!isProd) {

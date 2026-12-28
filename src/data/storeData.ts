@@ -86,6 +86,9 @@ export interface CouponCode {
   minOrder: number;
   active: boolean;
   description: string;
+  expiresAt?: string;
+  usageLimit?: number;
+  usedCount?: number;
 }
 
 export interface StoredOrder {

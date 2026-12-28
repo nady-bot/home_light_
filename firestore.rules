@@ -180,7 +180,7 @@ service cloud.firestore {
 
     function isValidCoupon(data) {
       return data.keys().hasAll(['code', 'type', 'value', 'minOrder', 'active', 'description', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['code', 'type', 'value', 'minOrder', 'active', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['code', 'type', 'value', 'minOrder', 'active', 'description', 'expiresAt', 'usageLimit', 'usedCount', 'createdAt', 'updatedAt'])
         && isValidId(data.code)
         && data.type in ['percent', 'fixed']
         && data.value is number && data.value > 0 && data.value <= 100000
@@ -188,6 +188,9 @@ service cloud.firestore {
         && data.minOrder is number && data.minOrder >= 0 && data.minOrder <= 1000000
         && data.active is bool
         && data.description is string && data.description.size() >= 2 && data.description.size() <= 160
+        && (!('expiresAt' in data) || (data.expiresAt is string && (data.expiresAt.size() == 0 || data.expiresAt.matches('^\\d{4}-\\d{2}-\\d{2}$'))))
+        && (!('usageLimit' in data) || (data.usageLimit is number && data.usageLimit >= 0 && data.usageLimit <= 100000))
+        && (!('usedCount' in data) || (data.usedCount is number && data.usedCount >= 0 && data.usedCount <= 1000000))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -555,15 +558,23 @@ service cloud.firestore {
         && incoming().code == couponCode
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isAdmin()
-        && isValidId(couponCode)
+      allow update: if isValidId(couponCode)
         && isValidCoupon(incoming())
         && incoming().code == existing().code
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly([
-          'type', 'value', 'minOrder', 'active', 'description', 'updatedAt'
-        ]);
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'type', 'value', 'minOrder', 'active', 'description', 'expiresAt', 'usageLimit', 'usedCount', 'updatedAt'
+          ]))
+          || (
+            existing().active == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt'])
+            && incoming().usedCount is number
+            && ((!('usedCount' in existing()) && incoming().usedCount == 1)
+              || ('usedCount' in existing() && existing().usedCount is number && incoming().usedCount == existing().usedCount + 1))
+          )
+        );
       allow delete: if isAdmin() && isValidId(couponCode);
     }
 

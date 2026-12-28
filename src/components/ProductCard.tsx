@@ -1,4 +1,4 @@
-import { Check, Heart, MessageCircle, Plus, Share2 } from 'lucide-react';
+import { Check, Heart, MessageCircle, Plus, Share2, Star } from 'lucide-react';
 import { useState } from 'react';
 import {
   STORE_WHATSAPP_NUMBER,
@@ -16,6 +16,7 @@ interface ProductCardProps {
   product: Product;
   isWishlisted: boolean;
   whatsappNumber?: string;
+  ratingSummary?: { avg: number; count: number };
   onToggleWishlist: (productId: string) => void;
   onSelectProduct: (productId: string) => void;
   onQuickAdd: (product: Product) => void;
@@ -25,6 +26,7 @@ export function ProductCard({
   product,
   isWishlisted,
   whatsappNumber = STORE_WHATSAPP_NUMBER,
+  ratingSummary,
   onToggleWishlist,
   onSelectProduct,
   onQuickAdd,
@@ -128,6 +130,14 @@ export function ProductCard({
           >
             {product.name}
           </button>
+
+          {ratingSummary && ratingSummary.count > 0 && (
+            <div className="flex items-center gap-1 text-[11px] sm:text-xs text-zinc-600">
+              <Star className="h-3.5 w-3.5 fill-amber-500 text-amber-500 shrink-0" aria-hidden="true" />
+              <span className="font-bold text-zinc-950 tabular-nums">{ratingSummary.avg.toFixed(1)}</span>
+              <span className="text-zinc-500 tabular-nums">({ratingSummary.count})</span>
+            </div>
+          )}
 
           {lowStock && (
             <p className="text-[10px] sm:text-[11px] font-semibold text-amber-800 tabular-nums">

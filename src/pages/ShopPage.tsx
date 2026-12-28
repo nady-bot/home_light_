@@ -15,6 +15,7 @@ interface ShopPageProps {
   initialSearch: string;
   wishlist: string[];
   whatsappNumber?: string;
+  ratingSummaries?: Record<string, { avg: number; count: number }>;
   onToggleWishlist: (productId: string) => void;
   onNavigate: (page: PageId, options?: NavigateOptions) => void;
   onQuickAdd: (product: Product) => void;
@@ -32,6 +33,7 @@ export function ShopPage({
   initialSearch,
   wishlist,
   whatsappNumber,
+  ratingSummaries,
   onToggleWishlist,
   onNavigate,
   onQuickAdd,
@@ -218,6 +220,7 @@ export function ShopPage({
                 product={product}
                 isWishlisted={wishlist.includes(product.id)}
                 whatsappNumber={whatsappNumber}
+                ratingSummary={ratingSummaries?.[product.id]}
                 onToggleWishlist={onToggleWishlist}
                 onSelectProduct={(id) => onNavigate('product', { productId: id })}
                 onQuickAdd={onQuickAdd}

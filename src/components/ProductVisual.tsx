@@ -6,6 +6,7 @@ interface ProductVisualProps {
   visual: VisualKind;
   alt: string;
   className?: string;
+  eager?: boolean;
 }
 
 const MOTIF_TO_PHOTO_FALLBACK: Record<string, string> = {
@@ -19,7 +20,12 @@ const MOTIF_TO_PHOTO_FALLBACK: Record<string, string> = {
   'surge-reel': '/src/assets/images/homelite_prod_surge_reel_1797664762807.jpg',
 };
 
-export function ProductVisual({ visual, alt, className = '' }: ProductVisualProps) {
+export function ProductVisual({
+  visual,
+  alt,
+  className = '',
+  eager = false,
+}: ProductVisualProps) {
   const [imgError, setImgError] = useState(false);
 
   const resolvedSrc =
@@ -43,6 +49,8 @@ export function ProductVisual({ visual, alt, className = '' }: ProductVisualProp
     <img
       src={resolvedSrc}
       alt={alt}
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
       referrerPolicy="no-referrer"
       onError={() => setImgError(true)}
       className={`h-full w-full object-cover ${className}`}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import {
   BRANCHES,
   CATEGORIES,
@@ -29,6 +29,7 @@ import {
 } from './lib/firebase';
 import {
   checkIsUserAdmin,
+  fetchApprovedReviewsSummary,
   fetchStoreBranches,
   fetchStoreCategories,
   fetchStorePackages,
@@ -43,21 +44,57 @@ import {
   trackDailyVisitAndPageView,
   trackStoreMetric,
 } from './lib/siteAnalytics';
+import {
+  getRecentlyViewedIds,
+  recordRecentlyViewed,
+} from './lib/recentlyViewed';
 import { TopBar } from './components/TopBar';
 import { CartDrawer } from './components/CartDrawer';
 import { WishlistDrawer } from './components/WishlistDrawer';
 import { FloatingAiChat } from './components/FloatingAiChat';
 import { MobileBottomNav } from './components/MobileBottomNav';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { Footer } from './components/Footer';
 import { HomePage } from './pages/HomePage';
-import { ShopPage } from './pages/ShopPage';
-import { ProductDetailPage } from './pages/ProductDetailPage';
-import { PackagesPage } from './pages/PackagesPage';
-import { ServicesPage } from './pages/ServicesPage';
-import { ContactAndOrdersPage } from './pages/ContactAndOrdersPage';
-import { CheckoutPage } from './pages/CheckoutPage';
-import { PoliciesPage } from './pages/PoliciesPage';
-import { AdminPage } from './pages/AdminPage';
+
+const ShopPage = lazy(() =>
+  import('./pages/ShopPage').then((m) => ({ default: m.ShopPage }))
+);
+const ProductDetailPage = lazy(() =>
+  import('./pages/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+);
+const PackagesPage = lazy(() =>
+  import('./pages/PackagesPage').then((m) => ({ default: m.PackagesPage }))
+);
+const ServicesPage = lazy(() =>
+  import('./pages/ServicesPage').then((m) => ({ default: m.ServicesPage }))
+);
+const ContactAndOrdersPage = lazy(() =>
+  import('./pages/ContactAndOrdersPage').then((m) => ({ default: m.ContactAndOrdersPage }))
+);
+const CheckoutPage = lazy(() =>
+  import('./pages/CheckoutPage').then((m) => ({ default: m.CheckoutPage }))
+);
+const PoliciesPage = lazy(() =>
+  import('./pages/PoliciesPage').then((m) => ({ default: m.PoliciesPage }))
+);
+const LightingCalculatorPage = lazy(() =>
+  import('./pages/LightingCalculatorPage').then((m) => ({
+    default: m.LightingCalculatorPage,
+  }))
+);
+const AdminPage = lazy(() =>
+  import('./pages/AdminPage').then((m) => ({ default: m.AdminPage }))
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div className="mx-auto max-w-[1200px] px-4 py-16 flex flex-col items-center justify-center gap-3 text-center">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-zinc-300 border-t-amber-700" />
+      <p className="text-xs font-medium text-zinc-600">جارٍ تحميل الصفحة...</p>
+    </div>
+  );
+}
 
 const CART_STORAGE_KEY = 'homelite_cart_v1';
 const WISHLIST_STORAGE_KEY = 'homelite_wishlist_v1';
@@ -108,6 +145,9 @@ function parseLocationState(): ParsedRouteState {
   if (path === '/policies') {
     return { page: 'policies', category: 'all', searchQuery: '', productId: 'p-brass-pendant' };
   }
+  if (path === '/calculator') {
+    return { page: 'calculator', category: 'all', searchQuery: '', productId: 'p-brass-pendant' };
+  }
   if (path === '/shop') {
     return { page: 'shop', category: 'all', searchQuery: q, productId: 'p-brass-pendant' };
   }
@@ -155,6 +195,8 @@ function buildPathForPage(
       return '/checkout';
     case 'policies':
       return '/policies';
+    case 'calculator':
+      return '/calculator';
     case 'product':
       return `/product/${encodeURIComponent(productId)}`;
     case 'shop': {
@@ -231,6 +273,12 @@ export default function App() {
       return [];
     }
   });
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() =>
+    getRecentlyViewedIds()
+  );
+  const [ratingSummaries, setRatingSummaries] = useState<
+    Record<string, { avg: number; count: number }>
+  >({});
 
   const refreshCatalog = useCallback(async () => {
     try {
@@ -270,10 +318,13 @@ export default function App() {
     }
   }, []);
 
-  // Boot: Validate Firestore connectivity + load initial catalog
+  // Boot: Validate Firestore connectivity + load initial catalog & approved review summaries
   useEffect(() => {
     void testConnection();
     void refreshCatalog();
+    fetchApprovedReviewsSummary()
+      .then((summary) => setRatingSummaries(summary))
+      .catch(() => {});
   }, [refreshCatalog]);
 
   // Inject optional GA4 / Meta Pixel scripts when configured in StoreSettings
@@ -323,6 +374,8 @@ export default function App() {
       title = 'إتمام الشراء | هوم لايت';
     } else if (currentPage === 'policies') {
       title = 'سياسة الاستبدال والضمان والخصوصية | هوم لايت';
+    } else if (currentPage === 'calculator') {
+      title = 'احسب إضاءة غرفتك | هوم لايت';
     } else if (currentPage === 'admin') {
       title = 'لوحة إدارة المتجر | هوم لايت';
     }
@@ -465,6 +518,7 @@ export default function App() {
     }
     if (currentPage === 'product') {
       trackStoreMetric('productViews');
+      setRecentlyViewedIds(recordRecentlyViewed(selectedProductId));
     }
   }, [authReady, checkingAdmin, isAdmin, currentPage, selectedProductId, shopCategory]);
 
@@ -689,6 +743,7 @@ export default function App() {
         showMobileBottomNav ? 'pb-[calc(58px+env(safe-area-inset-bottom))] md:pb-0' : ''
       }`}
     >
+      <OfflineIndicator />
       {!isDedicatedAdminView && (
         <TopBar
           currentPage={currentPage}
@@ -706,132 +761,148 @@ export default function App() {
       )}
 
       <main className="flex-1">
-        {isDedicatedAdminView ? (
-          <AdminPage
-            user={user}
-            authReady={authReady}
-            isAdmin={isAdmin}
-            checkingAdmin={checkingAdmin}
-            categories={categories}
-            categoriesFromFirestore={categoriesFromFirestore}
-            products={products}
-            packages={packages}
-            shippingRates={shippingRates}
-            shippingFromFirestore={shippingFromFirestore}
-            branches={branches}
-            branchesFromFirestore={branchesFromFirestore}
-            services={services}
-            servicesFromFirestore={servicesFromFirestore}
-            storeSettings={storeSettings}
-            catalogFromFirestore={catalogFromFirestore}
-            onRefreshCatalog={refreshCatalog}
-            onNavigate={handleNavigate}
-          />
-        ) : (
-          <>
-            {currentPage === 'home' && (
-              <HomePage
-                categories={categories}
-                products={products}
-                storeSettings={storeSettings}
-                wishlist={wishlist}
-                onToggleWishlist={handleToggleWishlist}
-                onNavigate={handleNavigate}
-                onQuickAdd={handleQuickAdd}
-              />
-            )}
+        <Suspense fallback={<RouteLoadingFallback />}>
+          {isDedicatedAdminView ? (
+            <AdminPage
+              user={user}
+              authReady={authReady}
+              isAdmin={isAdmin}
+              checkingAdmin={checkingAdmin}
+              categories={categories}
+              categoriesFromFirestore={categoriesFromFirestore}
+              products={products}
+              packages={packages}
+              shippingRates={shippingRates}
+              shippingFromFirestore={shippingFromFirestore}
+              branches={branches}
+              branchesFromFirestore={branchesFromFirestore}
+              services={services}
+              servicesFromFirestore={servicesFromFirestore}
+              storeSettings={storeSettings}
+              catalogFromFirestore={catalogFromFirestore}
+              onRefreshCatalog={refreshCatalog}
+              onNavigate={handleNavigate}
+            />
+          ) : (
+            <>
+              {currentPage === 'home' && (
+                <HomePage
+                  categories={categories}
+                  products={products}
+                  storeSettings={storeSettings}
+                  wishlist={wishlist}
+                  ratingSummaries={ratingSummaries}
+                  recentlyViewedIds={recentlyViewedIds}
+                  onToggleWishlist={handleToggleWishlist}
+                  onNavigate={handleNavigate}
+                  onQuickAdd={handleQuickAdd}
+                />
+              )}
 
-            {currentPage === 'shop' && (
-              <ShopPage
-                key={`${shopCategory}-${shopSearch}`}
-                categories={categories}
-                products={products}
-                initialCategory={shopCategory}
-                initialSearch={shopSearch}
-                wishlist={wishlist}
-                whatsappNumber={storeSettings.whatsappNumber}
-                onToggleWishlist={handleToggleWishlist}
-                onNavigate={handleNavigate}
-                onQuickAdd={handleQuickAdd}
-              />
-            )}
+              {currentPage === 'shop' && (
+                <ShopPage
+                  key={`${shopCategory}-${shopSearch}`}
+                  categories={categories}
+                  products={products}
+                  initialCategory={shopCategory}
+                  initialSearch={shopSearch}
+                  wishlist={wishlist}
+                  whatsappNumber={storeSettings.whatsappNumber}
+                  ratingSummaries={ratingSummaries}
+                  onToggleWishlist={handleToggleWishlist}
+                  onNavigate={handleNavigate}
+                  onQuickAdd={handleQuickAdd}
+                />
+              )}
 
-            {currentPage === 'product' && (
-              <ProductDetailPage
-                products={products}
-                productId={selectedProductId}
-                whatsappNumber={storeSettings.whatsappNumber}
-                wishlist={wishlist}
-                onToggleWishlist={handleToggleWishlist}
-                onAddToCart={handleAddToCart}
-                onNavigate={handleNavigate}
-                onQuickAdd={handleQuickAdd}
-              />
-            )}
+              {currentPage === 'product' && (
+                <ProductDetailPage
+                  products={products}
+                  productId={selectedProductId}
+                  whatsappNumber={storeSettings.whatsappNumber}
+                  wishlist={wishlist}
+                  ratingSummaries={ratingSummaries}
+                  recentlyViewedIds={recentlyViewedIds}
+                  onToggleWishlist={handleToggleWishlist}
+                  onAddToCart={handleAddToCart}
+                  onNavigate={handleNavigate}
+                  onQuickAdd={handleQuickAdd}
+                />
+              )}
 
-            {currentPage === 'packages' && (
-              <PackagesPage
-                packages={packages}
-                products={products}
-                onAddToCart={handleAddToCart}
-                onNavigate={handleNavigate}
-              />
-            )}
+              {currentPage === 'packages' && (
+                <PackagesPage
+                  packages={packages}
+                  products={products}
+                  onAddToCart={handleAddToCart}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {currentPage === 'services' && <ServicesPage services={services} />}
+              {currentPage === 'services' && <ServicesPage services={services} />}
 
-            {currentPage === 'contact' && (
-              <ContactAndOrdersPage
-                recentOrders={recentOrders}
-                branches={branches}
-                user={user}
-                isAdmin={isAdmin}
-                storeSettings={storeSettings}
-                onReorder={handleReorder}
-                onOpenAdmin={() => handleNavigate('admin')}
-              />
-            )}
+              {currentPage === 'calculator' && (
+                <LightingCalculatorPage
+                  products={products}
+                  whatsappNumber={storeSettings.whatsappNumber}
+                  onAddToCart={handleAddToCart}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {currentPage === 'checkout' && (
-              <CheckoutPage
-                items={cart}
-                products={products}
-                shippingRates={shippingRates}
-                whatsappNumber={storeSettings.whatsappNumber}
-                onOrderConfirmed={handleOrderConfirmed}
-                onRefreshCatalog={refreshCatalog}
-                onNavigate={handleNavigate}
-              />
-            )}
+              {currentPage === 'contact' && (
+                <ContactAndOrdersPage
+                  recentOrders={recentOrders}
+                  branches={branches}
+                  user={user}
+                  isAdmin={isAdmin}
+                  storeSettings={storeSettings}
+                  onReorder={handleReorder}
+                  onOpenAdmin={() => handleNavigate('admin')}
+                />
+              )}
 
-            {currentPage === 'policies' && (
-              <PoliciesPage onNavigate={handleNavigate} />
-            )}
+              {currentPage === 'checkout' && (
+                <CheckoutPage
+                  items={cart}
+                  products={products}
+                  shippingRates={shippingRates}
+                  whatsappNumber={storeSettings.whatsappNumber}
+                  onOrderConfirmed={handleOrderConfirmed}
+                  onRefreshCatalog={refreshCatalog}
+                  onNavigate={handleNavigate}
+                />
+              )}
 
-            {currentPage === 'admin' && (
-              <AdminPage
-                user={user}
-                authReady={authReady}
-                isAdmin={isAdmin}
-                checkingAdmin={checkingAdmin}
-                categories={categories}
-                categoriesFromFirestore={categoriesFromFirestore}
-                products={products}
-                packages={packages}
-                shippingRates={shippingRates}
-                shippingFromFirestore={shippingFromFirestore}
-                branches={branches}
-                branchesFromFirestore={branchesFromFirestore}
-                services={services}
-                servicesFromFirestore={servicesFromFirestore}
-                storeSettings={storeSettings}
-                catalogFromFirestore={catalogFromFirestore}
-                onRefreshCatalog={refreshCatalog}
-                onNavigate={handleNavigate}
-              />
-            )}
-          </>
-        )}
+              {currentPage === 'policies' && (
+                <PoliciesPage onNavigate={handleNavigate} />
+              )}
+
+              {currentPage === 'admin' && (
+                <AdminPage
+                  user={user}
+                  authReady={authReady}
+                  isAdmin={isAdmin}
+                  checkingAdmin={checkingAdmin}
+                  categories={categories}
+                  categoriesFromFirestore={categoriesFromFirestore}
+                  products={products}
+                  packages={packages}
+                  shippingRates={shippingRates}
+                  shippingFromFirestore={shippingFromFirestore}
+                  branches={branches}
+                  branchesFromFirestore={branchesFromFirestore}
+                  services={services}
+                  servicesFromFirestore={servicesFromFirestore}
+                  storeSettings={storeSettings}
+                  catalogFromFirestore={catalogFromFirestore}
+                  onRefreshCatalog={refreshCatalog}
+                  onNavigate={handleNavigate}
+                />
+              )}
+            </>
+          )}
+        </Suspense>
       </main>
 
       {!isDedicatedAdminView && (

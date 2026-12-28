@@ -1,6 +1,8 @@
 import {
   ArrowRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Heart,
   MessageCircle,
   Minus,
@@ -10,6 +12,9 @@ import {
   ShoppingBag,
   Star,
   Truck,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
@@ -37,6 +42,8 @@ interface ProductDetailPageProps {
   productId: string;
   wishlist: string[];
   whatsappNumber: string;
+  ratingSummaries?: Record<string, { avg: number; count: number }>;
+  recentlyViewedIds?: string[];
   onToggleWishlist: (productId: string) => void;
   onAddToCart: (product: Product, variant: string, quantity: number) => void;
   onNavigate: (page: PageId, options?: NavigateOptions) => void;
@@ -48,6 +55,8 @@ export function ProductDetailPage({
   productId,
   wishlist,
   whatsappNumber,
+  ratingSummaries,
+  recentlyViewedIds = [],
   onToggleWishlist,
   onAddToCart,
   onNavigate,
@@ -61,6 +70,8 @@ export function ProductDetailPage({
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
+  const [lightboxZoomed, setLightboxZoomed] = useState(false);
 
   // Customer Reviews state
   const [reviews, setReviews] = useState<ProductReview[]>([]);
@@ -92,6 +103,8 @@ export function ProductDetailPage({
       setQuantity(1);
       setAddedFeedback(false);
       setActiveImageIndex(0);
+      setLightboxOpen(false);
+      setLightboxZoomed(false);
       setReviewMessage(null);
       setLoadingReviews(true);
       fetchApprovedReviewsForProduct(product.id)
@@ -100,6 +113,24 @@ export function ProductDetailPage({
         .finally(() => setLoadingReviews(false));
     }
   }, [product]);
+
+  useEffect(() => {
+    if (!lightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setLightboxOpen(false);
+        setLightboxZoomed(false);
+      } else if (e.key === 'ArrowLeft' && galleryList.length > 1) {
+        setActiveImageIndex((idx) => (idx + 1) % galleryList.length);
+        setLightboxZoomed(false);
+      } else if (e.key === 'ArrowRight' && galleryList.length > 1) {
+        setActiveImageIndex((idx) => (idx - 1 + galleryList.length) % galleryList.length);
+        setLightboxZoomed(false);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [lightboxOpen, galleryList.length]);
 
   if (!product) {
     return null;
@@ -261,10 +292,32 @@ export function ProductDetailPage({
       {/* 2-Column Sticky Gallery + Contiguous Purchase Module */}
       <div className="grid grid-cols-1 gap-10 lg:grid-cols-12 lg:items-start">
         <div className="lg:col-span-7 lg:sticky lg:top-24 space-y-4">
-          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-zinc-200 bg-[#F2F1ED]">
-            <ProductVisual visual={currentVisual} alt={product.name} />
+          <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-zinc-200 bg-[#F2F1ED] group">
+            <button
+              type="button"
+              onClick={() => {
+                setLightboxZoomed(false);
+                setLightboxOpen(true);
+              }}
+              aria-label={`تكبير صورة ${product.name}`}
+              className="h-full w-full block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-700"
+            >
+              <ProductVisual visual={currentVisual} alt={product.name} eager />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLightboxZoomed(false);
+                setLightboxOpen(true);
+              }}
+              aria-label="فتح الصورة بالحجم الكامل"
+              className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-lg border border-zinc-200/90 bg-white/90 px-2.5 py-1.5 text-[11px] font-semibold text-zinc-800 backdrop-blur-xs hover:bg-white shadow-xs"
+            >
+              <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>تكبير</span>
+            </button>
             {discountPercent > 0 && (
-              <span className="absolute top-4 right-4 rounded-md bg-amber-700 px-2.5 py-1 text-xs font-bold text-white tabular-nums shadow-sm">
+              <span className="absolute top-4 right-4 rounded-md bg-amber-700 px-2.5 py-1 text-xs font-bold text-white tabular-nums shadow-sm pointer-events-none">
                 وفر {discountPercent}%
               </span>
             )}
@@ -289,6 +342,8 @@ export function ProductDetailPage({
                     <img
                       src={imgSrc}
                       alt={`${product.name} - صورة ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       className="h-full w-full object-cover"
                     />
@@ -662,6 +717,7 @@ export function ProductDetailPage({
                 product={rel}
                 isWishlisted={wishlist.includes(rel.id)}
                 whatsappNumber={whatsappNumber}
+                ratingSummary={ratingSummaries?.[rel.id]}
                 onToggleWishlist={onToggleWishlist}
                 onSelectProduct={(id) => onNavigate('product', { productId: id })}
                 onQuickAdd={onQuickAdd}
@@ -669,6 +725,134 @@ export function ProductDetailPage({
             ))}
           </div>
         </section>
+      )}
+
+      {/* Recently Viewed excluding current product */}
+      {(() => {
+        const recent = recentlyViewedIds
+          .filter((id) => id !== product.id)
+          .map((id) => products.find((p) => p.id === id))
+          .filter((p): p is Product => Boolean(p))
+          .slice(0, 4);
+        if (recent.length === 0) return null;
+        return (
+          <section className="border-t border-zinc-200 pt-8 space-y-5">
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-950">
+              منتجات شاهدتها مؤخراً
+            </h2>
+            <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+              {recent.map((item) => (
+                <ProductCard
+                  key={`pdp-recent-${item.id}`}
+                  product={item}
+                  isWishlisted={wishlist.includes(item.id)}
+                  whatsappNumber={whatsappNumber}
+                  ratingSummary={ratingSummaries?.[item.id]}
+                  onToggleWishlist={onToggleWishlist}
+                  onSelectProduct={(id) => onNavigate('product', { productId: id })}
+                  onQuickAdd={onQuickAdd}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* Full-Screen Zoomable Lightbox Modal */}
+      {lightboxOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`معاينة صورة ${product.name}`}
+          className="fixed inset-0 z-50 flex flex-col bg-black/95 text-white"
+          onClick={() => {
+            setLightboxOpen(false);
+            setLightboxZoomed(false);
+          }}
+        >
+          <div
+            className="flex items-center justify-between gap-3 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] border-b border-white/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold">{product.name}</p>
+              {galleryList.length > 1 && (
+                <p className="text-[11px] text-zinc-400 tabular-nums">
+                  صورة {activeImageIndex + 1} من {galleryList.length}
+                </p>
+              )}
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setLightboxZoomed((z) => !z)}
+                aria-label={lightboxZoomed ? 'تصغير الصورة' : 'تكبير الصورة'}
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white hover:bg-white/20"
+              >
+                {lightboxZoomed ? (
+                  <ZoomOut className="h-4 w-4" aria-hidden="true" />
+                ) : (
+                  <ZoomIn className="h-4 w-4" aria-hidden="true" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLightboxOpen(false);
+                  setLightboxZoomed(false);
+                }}
+                aria-label="إغلاق المعاينة"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-white/20 bg-white/10 text-white hover:bg-white/20"
+              >
+                <X className="h-5 w-5" aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="relative flex-1 overflow-auto flex items-center justify-center p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {galleryList.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveImageIndex((idx) => (idx - 1 + galleryList.length) % galleryList.length);
+                    setLightboxZoomed(false);
+                  }}
+                  aria-label="الصورة السابقة"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white hover:bg-black/80"
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveImageIndex((idx) => (idx + 1) % galleryList.length);
+                    setLightboxZoomed(false);
+                  }}
+                  aria-label="الصورة التالية"
+                  className="absolute left-3 top-1/2 -translate-y-1/2 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white hover:bg-black/80"
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+                </button>
+              </>
+            )}
+
+            <img
+              src={galleryList[activeImageIndex] ?? ''}
+              alt={product.name}
+              onClick={() => setLightboxZoomed((z) => !z)}
+              referrerPolicy="no-referrer"
+              className={`rounded-xl object-contain transition-transform duration-200 select-none ${
+                lightboxZoomed
+                  ? 'max-h-none w-[180%] max-w-none cursor-zoom-out'
+                  : 'max-h-[82vh] max-w-full cursor-zoom-in'
+              }`}
+            />
+          </div>
+        </div>
       )}
 
       {/* Compact Sticky Mobile Buy Bar */}

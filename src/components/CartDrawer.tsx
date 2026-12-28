@@ -1,4 +1,4 @@
-import { Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { Minus, Plus, ShoppingBag, Tag, Trash2, X } from 'lucide-react';
 import {
   FREE_SHIPPING_THRESHOLD,
   formatEGP,
@@ -222,6 +222,10 @@ export function CartDrawer({
                 {formatEGP(subtotal)}
               </span>
             </div>
+            <p className="flex items-center gap-1.5 text-[11px] text-amber-800 bg-amber-50 border border-amber-200/80 rounded-lg px-3 py-2">
+              <Tag className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>لديك كود خصم؟ يمكنك تطبيقه مباشرة في صفحة إتمام الطلب.</span>
+            </p>
             <button
               type="button"
               onClick={onCheckout}

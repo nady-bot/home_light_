@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { StoreSettings } from '../data/storeData';
 import type { User } from '../lib/firebase';
 import type { NavigateOptions, PageId } from '../types/navigation';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface TopBarProps {
   currentPage: PageId;
@@ -34,6 +35,7 @@ const NAV_ITEMS: Array<{ id: PageId; label: string }> = [
   { id: 'home', label: 'الرئيسية' },
   { id: 'shop', label: 'المتجر' },
   { id: 'packages', label: 'الباقات' },
+  { id: 'calculator', label: 'حاسبة الإضاءة' },
   { id: 'services', label: 'الخدمات' },
   { id: 'contact', label: 'تواصل معنا' },
 ];
@@ -358,6 +360,10 @@ export function TopBar({
               </button>
             );
           })}
+
+          <div className="pt-1">
+            <PWAInstallButton variant="menu" />
+          </div>
 
           <div className="border-t border-zinc-100 pt-2 mt-2 space-y-1">
             {user ? (

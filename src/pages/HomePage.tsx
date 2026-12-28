@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  Calculator,
   ChevronDown,
   CreditCard,
   Search,
@@ -19,12 +20,15 @@ import {
 } from '../data/storeData';
 import type { NavigateOptions, PageId } from '../types/navigation';
 import { ProductCard } from '../components/ProductCard';
+import { PWAInstallButton } from '../components/PWAInstallButton';
 
 interface HomePageProps {
   categories: CategoryInfo[];
   products: Product[];
   wishlist: string[];
   storeSettings: StoreSettings;
+  ratingSummaries?: Record<string, { avg: number; count: number }>;
+  recentlyViewedIds?: string[];
   onToggleWishlist: (productId: string) => void;
   onNavigate: (page: PageId, options?: NavigateOptions) => void;
   onQuickAdd: (product: Product) => void;
@@ -35,6 +39,8 @@ export function HomePage({
   products,
   wishlist,
   storeSettings,
+  ratingSummaries,
+  recentlyViewedIds = [],
   onToggleWishlist,
   onNavigate,
   onQuickAdd,
@@ -45,6 +51,10 @@ export function HomePage({
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
   const featuredProducts = products.filter((p) => p.featured).slice(0, 6);
+  const recentlyViewedProducts = recentlyViewedIds
+    .map((id) => products.find((p) => p.id === id))
+    .filter((p): p is Product => Boolean(p))
+    .slice(0, 4);
   const heroImageSrc = storeSettings.heroImage?.trim() || HERO_IMAGE;
 
   const handleSearchSubmit = (e: FormEvent) => {
@@ -55,7 +65,8 @@ export function HomePage({
   return (
     <div className="space-y-10 sm:space-y-16 pb-10 sm:pb-16">
       {/* 1. Storefront Hero Split + 4-Column Trust Strip */}
-      <section className="mx-auto max-w-[1200px] px-3 sm:px-6 pt-4 sm:pt-12 space-y-6 sm:space-y-8">
+      <section className="mx-auto max-w-[1200px] px-3 sm:px-6 pt-4 sm:pt-12 space-y-5 sm:space-y-8">
+        <PWAInstallButton variant="banner" className="sm:hidden" />
         <div className="grid grid-cols-1 gap-6 sm:gap-8 lg:grid-cols-12 lg:items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-between gap-5 sm:gap-8 py-1 sm:py-2">
             <div className="space-y-3.5 sm:space-y-5">
@@ -126,6 +137,8 @@ export function HomePage({
                 <img
                   src={heroImageSrc}
                   alt={`واجهة ${storeSettings.storeName} للإضاءة المعمارية والأجهزة المنزلية`}
+                  loading="eager"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   onError={() => setHeroImgError(true)}
                   className="aspect-video w-full object-cover lg:aspect-auto lg:h-full"
@@ -204,6 +217,8 @@ export function HomePage({
                 <img
                   src={category.image}
                   alt={category.alt}
+                  loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                 />
@@ -247,11 +262,66 @@ export function HomePage({
               product={product}
               isWishlisted={wishlist.includes(product.id)}
               whatsappNumber={storeSettings.whatsappNumber}
+              ratingSummary={ratingSummaries?.[product.id]}
               onToggleWishlist={onToggleWishlist}
               onSelectProduct={(id) => onNavigate('product', { productId: id })}
               onQuickAdd={onQuickAdd}
             />
           ))}
+        </div>
+      </section>
+
+      {/* Recently Viewed Strip (localStorage-backed) */}
+      {recentlyViewedProducts.length > 0 && (
+        <section className="mx-auto max-w-[1200px] px-3 sm:px-6 space-y-4 sm:space-y-5">
+          <div className="flex items-end justify-between gap-3">
+            <div>
+              <p className="text-[11px] sm:text-xs font-medium text-zinc-500">تصفحك الأخير</p>
+              <h2 className="font-display text-lg sm:text-2xl font-bold text-zinc-950">
+                منتجات شاهدتها مؤخراً
+              </h2>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 sm:gap-6 lg:grid-cols-4">
+            {recentlyViewedProducts.map((product) => (
+              <ProductCard
+                key={`recent-${product.id}`}
+                product={product}
+                isWishlisted={wishlist.includes(product.id)}
+                whatsappNumber={storeSettings.whatsappNumber}
+                ratingSummary={ratingSummaries?.[product.id]}
+                onToggleWishlist={onToggleWishlist}
+                onSelectProduct={(id) => onNavigate('product', { productId: id })}
+                onQuickAdd={onQuickAdd}
+              />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Interactive Room Lighting Calculator Callout */}
+      <section className="mx-auto max-w-[1200px] px-3 sm:px-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between rounded-2xl border border-amber-200 bg-amber-50/70 p-5 sm:p-8">
+          <div className="space-y-1.5 max-w-xl">
+            <p className="text-[11px] sm:text-xs font-semibold text-amber-800 flex items-center gap-1.5">
+              <Calculator className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span>أداة مجانية ذكية</span>
+            </p>
+            <h2 className="font-display text-xl sm:text-2xl font-bold text-zinc-950">
+              مش متأكد غرفتك تحتاج كام سبوت أو كام وات؟
+            </h2>
+            <p className="text-xs sm:text-sm text-zinc-700 leading-relaxed">
+              احسب إضاءة غرفتك بالمساحة ودرجة اللون في ثوانٍ، واحصل على ترشيح جاهز من منتجات هوم لايت تقدر تضيفه للسلة بضغطة واحدة.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onNavigate('calculator')}
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-zinc-900 px-6 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-amber-700 transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>احسب إضاءة غرفتك</span>
+            <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
       </section>
 
@@ -267,6 +337,8 @@ export function HomePage({
               <img
                 src={SHOWROOM_IMAGE}
                 alt="صالة عرض هوم لايت للإضاءة والأجهزة الكهربائية المنزلية"
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setShowroomImgError(true)}
                 className="aspect-video w-full object-cover lg:aspect-auto lg:h-full"

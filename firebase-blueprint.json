@@ -373,6 +373,16 @@
           "minLength": 2,
           "maxLength": 160
         },
+        "expiresAt": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "usageLimit": {
+          "type": "number"
+        },
+        "usedCount": {
+          "type": "number"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"

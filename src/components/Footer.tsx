@@ -5,6 +5,7 @@ import {
   type StoreSettings,
 } from '../data/storeData';
 import type { NavigateOptions, PageId } from '../types/navigation';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface FooterProps {
   categories: CategoryInfo[];
@@ -54,6 +55,15 @@ export function Footer({ categories, storeSettings, onNavigate }: FooterProps) {
                   className="text-zinc-600 hover:text-amber-700 transition-colors"
                 >
                   باقات تجهيز البيت
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('calculator')}
+                  className="text-zinc-600 hover:text-amber-700 transition-colors"
+                >
+                  احسب إضاءة غرفتك
                 </button>
               </li>
               <li>
@@ -120,6 +130,9 @@ export function Footer({ categories, storeSettings, onNavigate }: FooterProps) {
               </p>
               <p>العنوان: {storeSettings.address}</p>
               <p>ساعات العمل: {storeSettings.workingHours}</p>
+              <div className="pt-1">
+                <PWAInstallButton variant="compact" />
+              </div>
             </div>
           </div>
         </div>

@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   onSnapshot,
   query,
@@ -540,6 +541,18 @@ export async function fetchAllCoupons(): Promise<CouponCode[]> {
         minOrder: Number(data.minOrder ?? 0),
         active: Boolean(data.active),
         description: String(data.description ?? ''),
+        expiresAt:
+          typeof data.expiresAt === 'string' && data.expiresAt.trim()
+            ? data.expiresAt.trim().slice(0, 10)
+            : undefined,
+        usageLimit:
+          typeof data.usageLimit === 'number' && data.usageLimit > 0
+            ? Math.floor(data.usageLimit)
+            : undefined,
+        usedCount:
+          typeof data.usedCount === 'number' && data.usedCount >= 0
+            ? Math.floor(data.usedCount)
+            : 0,
       };
     });
   } catch (error) {
@@ -583,23 +596,42 @@ export async function saveCouponToFirestore(
       coupon.type === 'percent'
         ? Math.max(1, Math.min(90, Math.round(Number(coupon.value))))
         : Math.max(1, Math.min(100000, Math.round(Number(coupon.value))));
-    const cleanPayload = {
+    const rawExpires = coupon.expiresAt?.trim() ?? '';
+    const safeExpires = /^\d{4}-\d{2}-\d{2}$/.test(rawExpires) ? rawExpires : '';
+    const safeUsageLimit =
+      typeof coupon.usageLimit === 'number' && coupon.usageLimit > 0
+        ? Math.max(1, Math.min(100000, Math.floor(coupon.usageLimit)))
+        : 0;
+
+    const cleanPayload: Record<string, unknown> = {
       type: coupon.type,
       value: safeValue,
       minOrder: Math.max(0, Math.min(1000000, Math.round(Number(coupon.minOrder)))),
       active: Boolean(coupon.active),
       description: clampText(coupon.description || `كود خصم ${code}`, 160),
+      expiresAt: safeExpires,
+      usageLimit: safeUsageLimit,
       updatedAt: serverTimestamp(),
     };
     const ref = doc(db, 'coupons', code);
     if (isNew) {
-      await setDoc(ref, { code, ...cleanPayload, createdAt: serverTimestamp() });
+      await setDoc(ref, {
+        code,
+        ...cleanPayload,
+        usedCount: 0,
+        createdAt: serverTimestamp(),
+      });
     } else {
       const snap = await getDoc(ref);
       if (snap.exists()) {
         await updateDoc(ref, cleanPayload);
       } else {
-        await setDoc(ref, { code, ...cleanPayload, createdAt: serverTimestamp() });
+        await setDoc(ref, {
+          code,
+          ...cleanPayload,
+          usedCount: 0,
+          createdAt: serverTimestamp(),
+        });
       }
     }
   } catch (error) {
@@ -643,6 +675,18 @@ export async function validateCouponCode(
         minOrder: Number(data.minOrder ?? 0),
         active: Boolean(data.active),
         description: String(data.description ?? ''),
+        expiresAt:
+          typeof data.expiresAt === 'string' && data.expiresAt.trim()
+            ? data.expiresAt.trim().slice(0, 10)
+            : undefined,
+        usageLimit:
+          typeof data.usageLimit === 'number' && data.usageLimit > 0
+            ? Math.floor(data.usageLimit)
+            : undefined,
+        usedCount:
+          typeof data.usedCount === 'number' && data.usedCount >= 0
+            ? Math.floor(data.usedCount)
+            : 0,
       };
     } else {
       const seeded = await checkCatalogSeeded();
@@ -663,6 +707,27 @@ export async function validateCouponCode(
         valid: false,
         discountAmount: 0,
         error: 'هذا الكوبون موقوف حالياً.',
+      };
+    }
+    if (coupon.expiresAt && /^\d{4}-\d{2}-\d{2}$/.test(coupon.expiresAt)) {
+      const todayIso = new Date().toISOString().slice(0, 10);
+      if (coupon.expiresAt < todayIso) {
+        return {
+          valid: false,
+          discountAmount: 0,
+          error: 'انتهت صلاحية كود الخصم.',
+        };
+      }
+    }
+    if (
+      typeof coupon.usageLimit === 'number' &&
+      coupon.usageLimit > 0 &&
+      (coupon.usedCount ?? 0) >= coupon.usageLimit
+    ) {
+      return {
+        valid: false,
+        discountAmount: 0,
+        error: 'تم استنفاد الحد الأقصى لاستخدام هذا الكوبون.',
       };
     }
     if (subtotal < coupon.minOrder) {
@@ -1369,6 +1434,15 @@ export async function submitOrderToFirestore(input: {
     });
 
     await batch.commit();
+
+    if (appliedCouponCode) {
+      void updateDoc(doc(db, 'coupons', sanitizeDocId(appliedCouponCode, 'CPN')), {
+        usedCount: increment(1),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {
+        // Non-blocking: order already succeeded; ignore if coupon is seeded-only fallback
+      });
+    }
 
     sendServerNotification({
       type: 'order',
@@ -2126,6 +2200,39 @@ export async function fetchApprovedReviewsForProduct(
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   } catch {
     return [];
+  }
+}
+
+export async function fetchApprovedReviewsSummary(): Promise<
+  Record<string, { avg: number; count: number }>
+> {
+  try {
+    const q = query(
+      collection(db, 'reviews'),
+      where('approved', '==', true),
+      limit(200)
+    );
+    const snap = await getDocs(q);
+    const buckets: Record<string, { sum: number; count: number }> = {};
+    for (const d of snap.docs) {
+      const data = d.data();
+      const pid = String(data.productId ?? '').trim();
+      const rating = Math.max(1, Math.min(5, Number(data.rating ?? 0)));
+      if (!pid || !rating) continue;
+      if (!buckets[pid]) buckets[pid] = { sum: 0, count: 0 };
+      buckets[pid].sum += rating;
+      buckets[pid].count += 1;
+    }
+    const result: Record<string, { avg: number; count: number }> = {};
+    for (const [pid, stats] of Object.entries(buckets)) {
+      result[pid] = {
+        avg: Number((stats.sum / stats.count).toFixed(1)),
+        count: stats.count,
+      };
+    }
+    return result;
+  } catch {
+    return {};
   }
 }
 

@@ -108,6 +108,7 @@ function resolveInternalRoute(
   if (path === '/orders' || path === '/contact') return { page: 'contact' };
   if (path === '/checkout') return { page: 'checkout' };
   if (path === '/policies') return { page: 'policies' };
+  if (path === '/calculator') return { page: 'calculator' };
   return null;
 }
 
@@ -252,6 +253,8 @@ export function FloatingAiChat({
   const [localFallback, setLocalFallback] = useState<LocalMessage[]>([]);
   const [hasNewAdminReply, setHasNewAdminReply] = useState(false);
   const lastAdminCountRef = useRef(0);
+  const notifiedFirstMessageRef = useRef(false);
+  const lastNotifiedErrorRef = useRef('');
 
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -468,6 +471,27 @@ export function FloatingAiChat({
       ]);
     }
 
+    const isFirstVisitorMessage =
+      !notifiedFirstMessageRef.current &&
+      remoteMessages.filter((m) => m.sender === 'user').length === 0 &&
+      localFallback.filter((m) => m.sender === 'user').length === 0;
+    if (isFirstVisitorMessage) {
+      notifiedFirstMessageRef.current = true;
+      void fetch('/api/notify-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          type: 'chat',
+          title: `زائر جديد بدأ محادثة (${deviceBadge})`,
+          lines: [
+            `الزائر: ${visitorName}`,
+            `الصفحة: ${pageLabel}`,
+            `الرسالة: ${text.slice(0, 180)}`,
+          ],
+        }),
+      }).catch(() => {});
+    }
+
     try {
       trackStoreMetric('aiChats');
       // Save visitor message in Firestore for live Admin monitoring
@@ -538,6 +562,23 @@ export function FloatingAiChat({
               isError: true,
             },
           ]);
+        }
+
+        const errSig = diagnosticNote || errText.slice(0, 80);
+        if (lastNotifiedErrorRef.current !== errSig) {
+          lastNotifiedErrorRef.current = errSig;
+          void fetch('/api/notify-order', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              type: 'ai_error',
+              title: `خطأ رد المساعد الذكي (${deviceBadge})`,
+              lines: [
+                `السبب: ${errSig.slice(0, 180)}`,
+                `رسالة الزائر: ${text.slice(0, 140)}`,
+              ],
+            }),
+          }).catch(() => {});
         }
 
         await recordAiReplyInChat({

@@ -1243,6 +1243,9 @@ export function AdminPage({
       minOrder: 1000,
       active: true,
       description: '',
+      expiresAt: '',
+      usageLimit: undefined,
+      usedCount: 0,
     });
   };
 
@@ -2757,7 +2760,20 @@ export function AdminPage({
                             <a
                               href={buildWhatsAppUrl(
                                 order.phone,
-                                `مرحباً ${order.customerName}، تحديث بخصوص طلبك #${order.orderNumber} من متجر ${storeSettings.storeName}:\nالحالة الحالية: ${order.status}\nالإجمالي: ${formatEGP(order.total)}`
+                                (() => {
+                                  const header = `مرحباً ${order.customerName}،`;
+                                  const orderMeta = `رقم الطلب: #${order.orderNumber}\nالمحافظة: ${order.governorate}\nالإجمالي: ${formatEGP(order.total)}`;
+                                  if (order.status === 'خرج للشحن') {
+                                    return `${header}\nنود إبلاغك أن طلبك من متجر ${storeSettings.storeName} *خرج للشحن* وهو الآن في طريقه إليك.\n${orderMeta}\nشكراً لاختيارك ${storeSettings.storeName}!`;
+                                  }
+                                  if (order.status === 'تم التسليم') {
+                                    return `${header}\nتم تسليم طلبك بنجاح من متجر ${storeSettings.storeName}.\n${orderMeta}\nنتمنى أن تنال المنتجات إعجابك، ويسعدنا دائماً خدمتك!`;
+                                  }
+                                  if (order.status === 'ملغي') {
+                                    return `${header}\nنأسف لإبلاغك بأنه تم إلغاء طلبك من متجر ${storeSettings.storeName}.\n${orderMeta}\nلأي استفسار أو إعادة تفعيل الطلب يرجى الرد على هذه الرسالة.`;
+                                  }
+                                  return `${header}\nتم استلام وتأكيد طلبك من متجر ${storeSettings.storeName} وهو الآن *قيد التجهيز*.\n${orderMeta}\nسنوافيك فور خروج الشحنة للتوصيل.`;
+                                })()
                               )}
                               target="_blank"
                               rel="noopener noreferrer"
@@ -3483,6 +3499,30 @@ export function AdminPage({
                             · حد أدنى {formatEGP(cpn.minOrder)}
                           </p>
                           <p className="text-xs text-zinc-600">{cpn.description}</p>
+                          <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-zinc-500 tabular-nums">
+                            {cpn.expiresAt ? (
+                              <span
+                                className={
+                                  cpn.expiresAt < new Date().toISOString().slice(0, 10)
+                                    ? 'font-semibold text-red-700'
+                                    : 'text-zinc-600'
+                                }
+                              >
+                                {cpn.expiresAt < new Date().toISOString().slice(0, 10)
+                                  ? `منتهي (${cpn.expiresAt})`
+                                  : `صالح حتى: ${cpn.expiresAt}`}
+                              </span>
+                            ) : (
+                              <span>بدون تاريخ انتهاء</span>
+                            )}
+                            <span aria-hidden="true">·</span>
+                            <span>
+                              الاستخدام: {cpn.usedCount ?? 0}
+                              {cpn.usageLimit && cpn.usageLimit > 0
+                                ? ` / ${cpn.usageLimit}`
+                                : ' (مفتوح)'}
+                            </span>
+                          </div>
                         </div>
 
                         <div className="flex items-center justify-end gap-2 border-t border-zinc-100 pt-2.5">
@@ -5145,6 +5185,40 @@ export function AdminPage({
                   className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-sm font-normal tabular-nums"
                 />
               </label>
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs font-semibold text-zinc-800">
+                  <span>تاريخ الانتهاء (اختياري)</span>
+                  <input
+                    type="date"
+                    dir="ltr"
+                    value={editingCoupon.expiresAt ?? ''}
+                    onChange={(e) =>
+                      setEditingCoupon({
+                        ...editingCoupon,
+                        expiresAt: e.target.value,
+                      })
+                    }
+                    className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-xs font-normal"
+                  />
+                </label>
+                <label className="space-y-1 text-xs font-semibold text-zinc-800">
+                  <span>الحد الأقصى للاستخدام (0 = مفتوح)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100000}
+                    value={editingCoupon.usageLimit ?? 0}
+                    onChange={(e) => {
+                      const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                      setEditingCoupon({
+                        ...editingCoupon,
+                        usageLimit: val > 0 ? val : undefined,
+                      });
+                    }}
+                    className="h-10 w-full rounded-lg border border-zinc-300 bg-[#FAFAF8] px-3 text-sm font-normal tabular-nums"
+                  />
+                </label>
+              </div>
               <label className="block space-y-1 text-xs font-semibold text-zinc-800">
                 <span>وصف الكوبون</span>
                 <input
