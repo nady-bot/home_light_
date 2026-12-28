@@ -50,6 +50,7 @@ import { injectAnalyticsScripts } from './lib/analytics';
 import {
   trackDailyVisitAndPageView,
   trackStoreMetric,
+  trackStoreMetrics,
 } from './lib/siteAnalytics';
 import {
   getRecentlyViewedIds,
@@ -627,12 +628,15 @@ export default function App() {
     lastTrackedRouteRef.current = routeKey;
 
     if (isInitialLoad) {
-      trackDailyVisitAndPageView();
+      trackDailyVisitAndPageView(
+        currentPage === 'product' ? ['productViews'] : []
+      );
+    } else if (currentPage === 'product') {
+      void trackStoreMetrics(['pageViews', 'productViews']);
     } else {
       trackStoreMetric('pageViews');
     }
     if (currentPage === 'product') {
-      trackStoreMetric('productViews');
       setRecentlyViewedIds(recordRecentlyViewed(selectedProductId));
     }
   }, [authReady, checkingAdmin, isAdmin, currentPage, selectedProductId, shopCategory]);

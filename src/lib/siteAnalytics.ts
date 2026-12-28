@@ -70,11 +70,13 @@ export function buildEmptyDay(date: string): DailyAnalyticsDoc {
 }
 
 // Fire-and-forget monotonic +1 counter (zero reads for guests!)
-// Attempts updateDoc first; if today's document doesn't exist yet, creates it.
+// Attempts updateDoc first; if today's document doesn't exist yet
+// (Firestore may return either 'not-found' or 'permission-denied' when update rules read existing()),
+// creates it with all required fields, and retries updateDoc once on concurrent first-visitor races.
 export async function trackStoreMetrics(
   metrics: AnalyticsMetricKey[]
-): Promise<void> {
-  if (typeof window === 'undefined' || metrics.length === 0) return;
+): Promise<boolean> {
+  if (typeof window === 'undefined' || metrics.length === 0) return false;
   const unique = Array.from(new Set(metrics));
   const dateKey = getCairoDateKey(0);
   const ref = doc(db, 'siteAnalyticsDaily', dateKey);
@@ -86,36 +88,45 @@ export async function trackStoreMetrics(
     incPatch[key] = increment(1);
   }
 
+  const buildInitialDoc = (): Record<string, unknown> => ({
+    date: dateKey,
+    visitors: unique.includes('visitors') ? 1 : 0,
+    pageViews: unique.includes('pageViews') ? 1 : 0,
+    productViews: unique.includes('productViews') ? 1 : 0,
+    cartAdds: unique.includes('cartAdds') ? 1 : 0,
+    whatsappClicks: unique.includes('whatsappClicks') ? 1 : 0,
+    aiChats: unique.includes('aiChats') ? 1 : 0,
+    ordersCount: unique.includes('ordersCount') ? 1 : 0,
+    updatedAt: serverTimestamp(),
+  });
+
   try {
     await updateDoc(ref, incPatch);
+    return true;
   } catch (err) {
     const code = (err as { code?: string })?.code ?? '';
-    if (code === 'not-found') {
-      const initialDoc: Record<string, unknown> = {
-        date: dateKey,
-        visitors: unique.includes('visitors') ? 1 : 0,
-        pageViews: unique.includes('pageViews') ? 1 : 0,
-        productViews: unique.includes('productViews') ? 1 : 0,
-        cartAdds: unique.includes('cartAdds') ? 1 : 0,
-        whatsappClicks: unique.includes('whatsappClicks') ? 1 : 0,
-        aiChats: unique.includes('aiChats') ? 1 : 0,
-        ordersCount: unique.includes('ordersCount') ? 1 : 0,
-        updatedAt: serverTimestamp(),
-      };
+    if (code === 'not-found' || code === 'permission-denied') {
       try {
-        await setDoc(ref, initialDoc);
+        await setDoc(ref, buildInitialDoc());
+        return true;
       } catch (createErr) {
         const createCode = (createErr as { code?: string })?.code ?? '';
         if (createCode === 'already-exists' || createCode === 'permission-denied') {
           // Concurrent first visitor created the doc milliseconds earlier — retry update once
           try {
             await updateDoc(ref, incPatch);
-          } catch {
-            // Silently skip non-critical analytics write
+            return true;
+          } catch (retryErr) {
+            console.warn('Analytics retry update failed:', retryErr);
+            return false;
           }
         }
+        console.warn('Analytics create failed:', createErr);
+        return false;
       }
     }
+    console.warn('Analytics update failed:', err);
+    return false;
   }
 }
 
@@ -123,20 +134,31 @@ export function trackStoreMetric(metric: AnalyticsMetricKey): void {
   void trackStoreMetrics([metric]);
 }
 
-export function trackDailyVisitAndPageView(): void {
+export function trackDailyVisitAndPageView(
+  extraMetrics: AnalyticsMetricKey[] = []
+): void {
   if (typeof window === 'undefined') return;
   const today = getCairoDateKey(0);
-  const metrics: AnalyticsMetricKey[] = ['pageViews'];
+  const metrics: AnalyticsMetricKey[] = ['pageViews', ...extraMetrics];
+  let shouldMarkVisited = false;
   try {
     const lastVisitDay = window.localStorage.getItem(DAILY_VISIT_KEY);
     if (lastVisitDay !== today) {
       metrics.push('visitors');
-      window.localStorage.setItem(DAILY_VISIT_KEY, today);
+      shouldMarkVisited = true;
     }
   } catch {
     metrics.push('visitors');
   }
-  void trackStoreMetrics(metrics);
+  void trackStoreMetrics(metrics).then((ok) => {
+    if (ok && shouldMarkVisited) {
+      try {
+        window.localStorage.setItem(DAILY_VISIT_KEY, today);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  });
 }
 
 export function fillMissingDays(
