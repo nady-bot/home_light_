@@ -37,6 +37,13 @@ import {
   fetchStoreServices,
   fetchStoreSettings,
   fetchStoreShippingRates,
+  subscribeToStoreBranches,
+  subscribeToStoreCategories,
+  subscribeToStorePackages,
+  subscribeToStoreProducts,
+  subscribeToStoreServices,
+  subscribeToStoreSettings,
+  subscribeToStoreShippingRates,
   upsertUserProfile,
 } from './lib/firestoreStore';
 import { injectAnalyticsScripts } from './lib/analytics';
@@ -254,6 +261,17 @@ export default function App() {
   const [services, setServices] = useState<ServiceItem[]>(SERVICES);
   const [servicesFromFirestore, setServicesFromFirestore] = useState(false);
   const [catalogFromFirestore, setCatalogFromFirestore] = useState(false);
+  const [liveCatalogStatus, setLiveCatalogStatus] = useState<{
+    products: 'connecting' | 'live' | 'error';
+    catalog: 'connecting' | 'live' | 'error';
+    shipping: 'connecting' | 'live' | 'error';
+    operations: 'connecting' | 'live' | 'error';
+  }>({
+    products: 'connecting',
+    catalog: 'connecting',
+    shipping: 'connecting',
+    operations: 'connecting',
+  });
   const [recentOrders, setRecentOrders] = useState<StoredOrder[]>(SAMPLE_ORDERS);
 
   const [cart, setCart] = useState<CartItem[]>(() => {
@@ -327,6 +345,101 @@ export default function App() {
       .catch(() => {});
   }, [refreshCatalog]);
 
+  // Admin-only real-time catalog & settings sync (zero extra listeners for regular shoppers)
+  useEffect(() => {
+    if (!authReady || !isAdmin) {
+      setLiveCatalogStatus({
+        products: 'connecting',
+        catalog: 'connecting',
+        shipping: 'connecting',
+        operations: 'connecting',
+      });
+      return;
+    }
+
+    const mark = (
+      key: 'products' | 'catalog' | 'shipping' | 'operations',
+      status: 'live' | 'error'
+    ) => {
+      setLiveCatalogStatus((prev) =>
+        prev[key] === status ? prev : { ...prev, [key]: status }
+      );
+    };
+
+    const unsubProducts = subscribeToStoreProducts(
+      ({ items, fromFirestore }) => {
+        setProducts(items);
+        if (fromFirestore) setCatalogFromFirestore(true);
+        mark('products', 'live');
+      },
+      () => mark('products', 'error')
+    );
+
+    const unsubCategories = subscribeToStoreCategories(
+      ({ items, fromFirestore }) => {
+        setCategories(items);
+        setCategoriesFromFirestore(fromFirestore);
+        mark('catalog', 'live');
+      },
+      () => mark('catalog', 'error')
+    );
+
+    const unsubPackages = subscribeToStorePackages(
+      ({ items, fromFirestore }) => {
+        setPackages(items);
+        if (fromFirestore) setCatalogFromFirestore(true);
+        mark('catalog', 'live');
+      },
+      () => mark('catalog', 'error')
+    );
+
+    const unsubShipping = subscribeToStoreShippingRates(
+      ({ items, fromFirestore }) => {
+        setShippingRates(items);
+        setShippingFromFirestore(fromFirestore);
+        mark('shipping', 'live');
+      },
+      () => mark('shipping', 'error')
+    );
+
+    const unsubBranches = subscribeToStoreBranches(
+      ({ items, fromFirestore }) => {
+        setBranches(items);
+        setBranchesFromFirestore(fromFirestore);
+        mark('operations', 'live');
+      },
+      () => mark('operations', 'error')
+    );
+
+    const unsubServices = subscribeToStoreServices(
+      ({ items, fromFirestore }) => {
+        setServices(items);
+        setServicesFromFirestore(fromFirestore);
+        mark('operations', 'live');
+      },
+      () => mark('operations', 'error')
+    );
+
+    const unsubSettings = subscribeToStoreSettings(
+      ({ settings }) => {
+        setStoreSettings(settings);
+      },
+      () => {
+        // Keep existing settings on transient listener error
+      }
+    );
+
+    return () => {
+      unsubProducts();
+      unsubCategories();
+      unsubPackages();
+      unsubShipping();
+      unsubBranches();
+      unsubServices();
+      unsubSettings();
+    };
+  }, [authReady, isAdmin]);
+
   // Inject optional GA4 / Meta Pixel scripts when configured in StoreSettings
   useEffect(() => {
     injectAnalyticsScripts(
@@ -380,7 +493,9 @@ export default function App() {
       title = 'لوحة إدارة المتجر | هوم لايت';
     }
 
-    document.title = title;
+    if (!(currentPage === 'admin' && /^\(\d+\)/.test(document.title))) {
+      document.title = title;
+    }
     setMetaTag('meta[name="description"]', description);
     setMetaTag('meta[property="og:title"]', title);
     setMetaTag('meta[property="og:description"]', description);
@@ -896,6 +1011,7 @@ export default function App() {
                   servicesFromFirestore={servicesFromFirestore}
                   storeSettings={storeSettings}
                   catalogFromFirestore={catalogFromFirestore}
+                  liveCatalogStatus={liveCatalogStatus}
                   onRefreshCatalog={refreshCatalog}
                   onNavigate={handleNavigate}
                 />

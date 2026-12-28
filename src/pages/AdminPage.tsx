@@ -67,6 +67,21 @@ import { AdminAiChatsPanel } from '../components/AdminAiChatsPanel';
 import { FloatingAdminChat } from '../components/FloatingAdminChat';
 import { AdminAnalyticsPanel } from '../components/AdminAnalyticsPanel';
 import {
+  AdminLiveActivityPanel,
+  type LiveChannelKey,
+  type LiveChannelStatus,
+} from '../components/AdminLiveActivityPanel';
+import {
+  getBrowserNotificationPermission,
+  loadAdminAlertPrefs,
+  playAdminAlertChime,
+  requestAdminNotificationPermission,
+  saveAdminAlertPrefs,
+  sendAdminBrowserNotification,
+  type AdminAlertKind,
+  type AdminAlertPrefs,
+} from '../lib/adminAlerts';
+import {
   subscribeDailyAnalytics,
   type DailyAnalyticsDoc,
 } from '../lib/siteAnalytics';
@@ -111,8 +126,13 @@ import {
   saveShippingRateToFirestore,
   saveStoreSettingsToFirestore,
   seedInitialCatalogToFirestore,
+  subscribeToAllAdminEmails,
+  subscribeToAllAdmins,
   subscribeToAllBookings,
+  subscribeToAllCoupons,
+  subscribeToAllInquiries,
   subscribeToAllOrders,
+  subscribeToAllReviews,
   updateBookingInFirestore,
   updateInquiryStatusInFirestore,
   updateOrderStatusInFirestore,
@@ -146,6 +166,12 @@ interface AdminPageProps {
   servicesFromFirestore: boolean;
   storeSettings: StoreSettings;
   catalogFromFirestore: boolean;
+  liveCatalogStatus?: {
+    products: 'connecting' | 'live' | 'error';
+    catalog: 'connecting' | 'live' | 'error';
+    shipping: 'connecting' | 'live' | 'error';
+    operations: 'connecting' | 'live' | 'error';
+  };
   onRefreshCatalog: () => Promise<void>;
   onNavigate: (page: PageId) => void;
 }
@@ -303,6 +329,7 @@ export function AdminPage({
   servicesFromFirestore,
   storeSettings,
   catalogFromFirestore,
+  liveCatalogStatus,
   onRefreshCatalog,
   onNavigate,
 }: AdminPageProps) {
@@ -324,10 +351,45 @@ export function AdminPage({
   const [actionBanner, setActionBanner] = useState('');
   const [seeding, setSeeding] = useState(false);
   const [liveSyncActive, setLiveSyncActive] = useState(false);
+  const [lastEventAt, setLastEventAt] = useState<number | null>(null);
+  const [channelStatus, setChannelStatus] = useState<
+    Record<LiveChannelKey, LiveChannelStatus>
+  >({
+    orders: 'connecting',
+    bookings: 'connecting',
+    inquiries: 'connecting',
+    aiChats: 'connecting',
+    reviews: 'connecting',
+    products: 'connecting',
+    catalog: 'connecting',
+    shipping: 'connecting',
+    coupons: 'connecting',
+    operations: 'connecting',
+    analytics: 'connecting',
+  });
+  const [alertPrefs, setAlertPrefs] = useState<AdminAlertPrefs>(() =>
+    loadAdminAlertPrefs()
+  );
+  const [notificationPermission, setNotificationPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getBrowserNotificationPermission());
+  const alertPrefsRef = useRef<AdminAlertPrefs>(alertPrefs);
+  useEffect(() => {
+    alertPrefsRef.current = alertPrefs;
+  }, [alertPrefs]);
+
   const initialOrdersSeenRef = useRef(false);
   const knownOrderNumbersRef = useRef<Set<string>>(new Set());
+  const initialBookingsSeenRef = useRef(false);
+  const knownBookingRefsRef = useRef<Set<string>>(new Set());
+  const initialInquiriesSeenRef = useRef(false);
+  const knownInquiryIdsRef = useRef<Set<string>>(new Set());
+  const initialReviewsSeenRef = useRef(false);
+  const knownReviewIdsRef = useRef<Set<string>>(new Set());
   const initialAiChatsSeenRef = useRef(false);
   const knownAiUnreadRef = useRef<number>(0);
+  const initialLowStockSeenRef = useRef(false);
+  const knownLowStockIdsRef = useRef<Set<string>>(new Set());
 
   // Store Settings draft
   const [settingsDraft, setSettingsDraft] = useState<StoreSettings>(storeSettings);
@@ -419,8 +481,68 @@ export function AdminPage({
 
   const showToast = useCallback((msg: string) => {
     setActionBanner(msg);
-    window.setTimeout(() => setActionBanner(''), 3500);
+    window.setTimeout(() => setActionBanner(''), 4500);
   }, []);
+
+  const triggerAdminAlert = useCallback(
+    (kind: AdminAlertKind, title: string, body: string) => {
+      showToast(`${title}: ${body}`);
+      setLastEventAt(Date.now());
+      if (alertPrefsRef.current.soundEnabled) {
+        playAdminAlertChime(kind);
+      }
+      if (alertPrefsRef.current.browserNotifyEnabled) {
+        sendAdminBrowserNotification(title, body);
+      }
+    },
+    [showToast]
+  );
+
+  const handleToggleSound = useCallback(() => {
+    setAlertPrefs((prev) => {
+      const next = { ...prev, soundEnabled: !prev.soundEnabled };
+      saveAdminAlertPrefs(next);
+      if (next.soundEnabled) {
+        playAdminAlertChime('chat');
+      }
+      return next;
+    });
+  }, []);
+
+  const handleTestSound = useCallback(() => {
+    playAdminAlertChime('order');
+    showToast('تم تشغيل نغمة تنبيه الطلبات الجديدة.');
+  }, [showToast]);
+
+  const handleToggleBrowserNotifications = useCallback(async () => {
+    const currentPerm = getBrowserNotificationPermission();
+    setNotificationPermission(currentPerm);
+    if (currentPerm === 'unsupported') {
+      showToast('هذا المتصفح لا يدعم إشعارات سطح المكتب.');
+      return;
+    }
+    if (alertPrefs.browserNotifyEnabled && currentPerm === 'granted') {
+      const next = { ...alertPrefs, browserNotifyEnabled: false };
+      setAlertPrefs(next);
+      saveAdminAlertPrefs(next);
+      showToast('تم إيقاف إشعارات المتصفح.');
+      return;
+    }
+    const perm = await requestAdminNotificationPermission();
+    setNotificationPermission(perm);
+    if (perm === 'granted') {
+      const next = { ...alertPrefs, browserNotifyEnabled: true };
+      setAlertPrefs(next);
+      saveAdminAlertPrefs(next);
+      sendAdminBrowserNotification(
+        'تم تفعيل الإشعارات المباشرة',
+        'ستصلك تنبيهات فورية عند وصول طلبات أو حجوزات أو رسائل جديدة.'
+      );
+      showToast('تم تفعيل إشعارات المتصفح بنجاح.');
+    } else {
+      showToast('تم رفض إذن الإشعارات من المتصفح.');
+    }
+  }, [alertPrefs, showToast]);
 
   const loadAdminDashboardData = useCallback(async () => {
     if (!isAdmin) return;
@@ -444,6 +566,7 @@ export function AdminPage({
         fetchAdminList(),
         fetchAdminEmailList().catch(() => [] as AdminEmailRecord[]),
         checkCatalogSeeded(),
+        onRefreshCatalog(),
       ]);
       setOrders(ordersData);
       setBookings(bookingsData);
@@ -453,29 +576,64 @@ export function AdminPage({
       setAdminsList(adminsData);
       setAdminEmailsList(adminEmailsData);
       setIsSeeded(seededFlag);
+      setLastEventAt(Date.now());
     } finally {
       setLoadingAdminData(false);
     }
+  }, [isAdmin, onRefreshCatalog]);
+
+  // Only check initial seed flag on mount — all collections hydrate live via onSnapshot
+  useEffect(() => {
+    if (!isAdmin) return;
+    void checkCatalogSeeded()
+      .then((seededFlag) => setIsSeeded(seededFlag))
+      .catch(() => {});
   }, [isAdmin]);
 
+  // Sync catalog/shipping/operations live channel statuses from App.tsx
   useEffect(() => {
-    if (isAdmin) {
-      void loadAdminDashboardData();
-    }
-  }, [isAdmin, loadAdminDashboardData]);
+    if (!liveCatalogStatus) return;
+    setChannelStatus((prev) => ({
+      ...prev,
+      products: liveCatalogStatus.products,
+      catalog: liveCatalogStatus.catalog,
+      shipping: liveCatalogStatus.shipping,
+      operations: liveCatalogStatus.operations,
+    }));
+  }, [liveCatalogStatus]);
 
-  // Real-time listeners for orders & bookings
+  // Real-time listeners for ALL admin-monitored Firestore collections
   useEffect(() => {
     if (!isAdmin || !authReady) {
       setLiveSyncActive(false);
       initialOrdersSeenRef.current = false;
       knownOrderNumbersRef.current = new Set();
+      initialBookingsSeenRef.current = false;
+      knownBookingRefsRef.current = new Set();
+      initialInquiriesSeenRef.current = false;
+      knownInquiryIdsRef.current = new Set();
+      initialReviewsSeenRef.current = false;
+      knownReviewIdsRef.current = new Set();
+      initialAiChatsSeenRef.current = false;
+      knownAiUnreadRef.current = 0;
+      initialLowStockSeenRef.current = false;
+      knownLowStockIdsRef.current = new Set();
       return;
     }
 
-    setLiveSyncActive(true);
+    const markChannel = (key: LiveChannelKey, status: LiveChannelStatus) => {
+      setChannelStatus((prev) =>
+        prev[key] === status ? prev : { ...prev, [key]: status }
+      );
+      if (status === 'live') {
+        setLiveSyncActive(true);
+        setLastEventAt(Date.now());
+      }
+    };
+
     const unsubOrders = subscribeToAllOrders(
       (liveOrders) => {
+        markChannel('orders', 'live');
         if (!initialOrdersSeenRef.current) {
           initialOrdersSeenRef.current = true;
           knownOrderNumbersRef.current = new Set(
@@ -486,8 +644,10 @@ export function AdminPage({
             (o) => !knownOrderNumbersRef.current.has(o.orderNumber)
           );
           if (newcomers.length > 0) {
-            showToast(
-              `طلب جديد وصل الآن: #${newcomers[0].orderNumber} (${newcomers[0].customerName})`
+            triggerAdminAlert(
+              'order',
+              'طلب جديد وصل الآن',
+              `#${newcomers[0].orderNumber} — ${newcomers[0].customerName} (${formatEGP(newcomers[0].total)})`
             );
           }
           knownOrderNumbersRef.current = new Set(
@@ -497,55 +657,188 @@ export function AdminPage({
         setOrders(liveOrders);
       },
       () => {
+        markChannel('orders', 'error');
         setLiveSyncActive(false);
       }
     );
 
     const unsubBookings = subscribeToAllBookings(
       (liveBookings) => {
+        markChannel('bookings', 'live');
+        if (!initialBookingsSeenRef.current) {
+          initialBookingsSeenRef.current = true;
+          knownBookingRefsRef.current = new Set(
+            liveBookings.map((b) => b.refNumber)
+          );
+        } else {
+          const newcomers = liveBookings.filter(
+            (b) => !knownBookingRefsRef.current.has(b.refNumber)
+          );
+          if (newcomers.length > 0) {
+            triggerAdminAlert(
+              'booking',
+              'حجز معاينة/تركيب جديد',
+              `${newcomers[0].name} — ${newcomers[0].serviceTitle}`
+            );
+          }
+          knownBookingRefsRef.current = new Set(
+            liveBookings.map((b) => b.refNumber)
+          );
+        }
         setBookings(liveBookings);
       },
+      () => markChannel('bookings', 'error')
+    );
+
+    const unsubInquiries = subscribeToAllInquiries(
+      (liveInquiries) => {
+        markChannel('inquiries', 'live');
+        if (!initialInquiriesSeenRef.current) {
+          initialInquiriesSeenRef.current = true;
+          knownInquiryIdsRef.current = new Set(liveInquiries.map((i) => i.id));
+        } else {
+          const newcomers = liveInquiries.filter(
+            (i) => !knownInquiryIdsRef.current.has(i.id)
+          );
+          if (newcomers.length > 0) {
+            triggerAdminAlert(
+              'inquiry',
+              'رسالة تواصل جديدة',
+              `${newcomers[0].name}: ${newcomers[0].message.slice(0, 60)}`
+            );
+          }
+          knownInquiryIdsRef.current = new Set(liveInquiries.map((i) => i.id));
+        }
+        setInquiries(liveInquiries);
+      },
+      () => markChannel('inquiries', 'error')
+    );
+
+    const unsubReviews = subscribeToAllReviews(
+      (liveReviews) => {
+        markChannel('reviews', 'live');
+        if (!initialReviewsSeenRef.current) {
+          initialReviewsSeenRef.current = true;
+          knownReviewIdsRef.current = new Set(liveReviews.map((r) => r.id));
+        } else {
+          const newcomers = liveReviews.filter(
+            (r) => !knownReviewIdsRef.current.has(r.id) && !r.approved
+          );
+          if (newcomers.length > 0) {
+            triggerAdminAlert(
+              'review',
+              'تقييم جديد بانتظار المراجعة',
+              `${newcomers[0].authorName} قيّم ${newcomers[0].productName} (${newcomers[0].rating}/5)`
+            );
+          }
+          knownReviewIdsRef.current = new Set(liveReviews.map((r) => r.id));
+        }
+        setReviews(liveReviews);
+      },
+      () => markChannel('reviews', 'error')
+    );
+
+    const unsubCoupons = subscribeToAllCoupons(
+      (liveCoupons) => {
+        markChannel('coupons', 'live');
+        setCoupons(liveCoupons);
+      },
+      () => markChannel('coupons', 'error')
+    );
+
+    const unsubAdmins = subscribeToAllAdmins(
+      (liveAdmins) => {
+        setAdminsList(liveAdmins);
+      },
       () => {
-        // Keep existing bookings on transient listener error
+        // Keep existing list on transient error
+      }
+    );
+
+    const unsubAdminEmails = subscribeToAllAdminEmails(
+      (liveEmails) => {
+        setAdminEmailsList(liveEmails);
+      },
+      () => {
+        // Keep existing list on transient error
       }
     );
 
     const unsubAiChats = subscribeAllAiChats(
       (liveChats) => {
+        markChannel('aiChats', 'live');
         const unreadSum = liveChats.reduce((s, c) => s + c.unreadForAdmin, 0);
         if (!initialAiChatsSeenRef.current) {
           initialAiChatsSeenRef.current = true;
           knownAiUnreadRef.current = unreadSum;
         } else if (unreadSum > knownAiUnreadRef.current && liveChats[0]) {
-          showToast(`رسالة شات جديدة من ${liveChats[0].visitorName}`);
+          triggerAdminAlert(
+            'chat',
+            'رسالة شات جديدة',
+            `${liveChats[0].visitorName}: ${(liveChats[0].lastMessage || '').slice(0, 60)}`
+          );
           knownAiUnreadRef.current = unreadSum;
         } else {
           knownAiUnreadRef.current = unreadSum;
         }
         setAiChats(liveChats);
       },
-      () => {
-        // Keep existing chats on transient error
-      }
+      () => markChannel('aiChats', 'error')
     );
 
     const unsubAnalytics = subscribeDailyAnalytics(
       (days) => {
+        markChannel('analytics', 'live');
         setDailyAnalytics(days);
       },
-      () => {
-        // Non-fatal
-      }
+      () => markChannel('analytics', 'error')
     );
 
     return () => {
       unsubOrders();
       unsubBookings();
+      unsubInquiries();
+      unsubReviews();
+      unsubCoupons();
+      unsubAdmins();
+      unsubAdminEmails();
       unsubAiChats();
       unsubAnalytics();
       setLiveSyncActive(false);
     };
-  }, [isAdmin, authReady, showToast]);
+  }, [isAdmin, authReady, triggerAdminAlert]);
+
+  // Live low-stock alert when products drop to <= 5 or run out of stock
+  useEffect(() => {
+    if (!isAdmin || !authReady || !catalogFromFirestore) return;
+    const currentLowIds = new Set(
+      products
+        .filter(
+          (p) =>
+            !p.inStock ||
+            (typeof p.stockQuantity === 'number' && p.stockQuantity <= 5)
+        )
+        .map((p) => p.id)
+    );
+    if (!initialLowStockSeenRef.current) {
+      initialLowStockSeenRef.current = true;
+      knownLowStockIdsRef.current = currentLowIds;
+      return;
+    }
+    const newlyLow = products.filter(
+      (p) => currentLowIds.has(p.id) && !knownLowStockIdsRef.current.has(p.id)
+    );
+    if (newlyLow.length > 0) {
+      const first = newlyLow[0];
+      const out = !first.inStock || (first.stockQuantity ?? 0) === 0;
+      triggerAdminAlert(
+        'stock',
+        out ? 'نفاد مخزون منتج' : 'تنبيه مخزون منخفض',
+        `${first.name} (${out ? 'غير متوفر' : `متبقي ${first.stockQuantity}`})`
+      );
+    }
+    knownLowStockIdsRef.current = currentLowIds;
+  }, [products, isAdmin, authReady, catalogFromFirestore, triggerAdminAlert]);
 
   const handleGoogleSignIn = async () => {
     setAuthError('');
@@ -1447,6 +1740,26 @@ export function AdminPage({
     () => reviews.filter((r) => !r.approved).length,
     [reviews]
   );
+  const unreadAiChatsCount = useMemo(
+    () => aiChats.reduce((s, c) => s + c.unreadForAdmin, 0),
+    [aiChats]
+  );
+  const totalAttentionCount = useMemo(
+    () =>
+      activeOrdersCount +
+      pendingRequestsCount +
+      pendingReviewsCount +
+      unreadAiChatsCount,
+    [activeOrdersCount, pendingRequestsCount, pendingReviewsCount, unreadAiChatsCount]
+  );
+
+  useEffect(() => {
+    if (!isAdmin || typeof document === 'undefined') return;
+    document.title =
+      totalAttentionCount > 0
+        ? `(${totalAttentionCount}) لوحة إدارة المتجر | هوم لايت`
+        : 'لوحة إدارة المتجر | هوم لايت';
+  }, [isAdmin, totalAttentionCount]);
 
   // Mini Analytics
   const topSellingProducts = useMemo(() => {
@@ -1702,33 +2015,53 @@ export function AdminPage({
     );
   }
 
-  const navTabs: Array<{ id: AdminTab; label: string; icon: typeof LayoutDashboard }> = [
+  const navTabs: Array<{
+    id: AdminTab;
+    label: string;
+    icon: typeof LayoutDashboard;
+    badge?: number;
+    badgeTone?: 'amber' | 'red' | 'violet';
+  }> = [
     { id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
     { id: 'categories', label: `الأقسام (${categories.length})`, icon: FolderTree },
-    { id: 'products', label: `المنتجات (${products.length})`, icon: Box },
+    {
+      id: 'products',
+      label: `المنتجات (${products.length})`,
+      icon: Box,
+      badge: lowStockProducts.length > 0 ? lowStockProducts.length : undefined,
+      badgeTone: 'red',
+    },
     { id: 'packages', label: `الباقات (${packages.length})`, icon: Package },
-    { id: 'orders', label: `الطلبات (${orders.length})`, icon: ShoppingBag },
+    {
+      id: 'orders',
+      label: `الطلبات (${orders.length})`,
+      icon: ShoppingBag,
+      badge: activeOrdersCount > 0 ? activeOrdersCount : undefined,
+      badgeTone: 'amber',
+    },
     {
       id: 'bookings',
       label: `الحجوزات والرسائل (${bookings.length + inquiries.length})`,
       icon: Wrench,
+      badge: pendingRequestsCount > 0 ? pendingRequestsCount : undefined,
+      badgeTone: 'amber',
     },
     {
       id: 'aiChats',
       label: (() => {
-        const unread = aiChats.reduce((s, c) => s + c.unreadForAdmin, 0);
         const errs = aiChats.filter((c) => Boolean(c.aiError)).length;
-        const extras: string[] = [];
-        if (unread > 0) extras.push(`${unread} جديد`);
-        if (errs > 0) extras.push(`${errs} خطأ`);
-        return `المساعد والشات (${aiChats.length}${extras.length ? ` · ${extras.join(' - ')}` : ''})`;
+        return `المساعد والشات (${aiChats.length}${errs > 0 ? ` · ${errs} خطأ` : ''})`;
       })(),
       icon: MessageSquare,
+      badge: unreadAiChatsCount > 0 ? unreadAiChatsCount : undefined,
+      badgeTone: 'violet',
     },
     {
       id: 'reviews',
-      label: `التقييمات (${reviews.length}${pendingReviewsCount > 0 ? ` · ${pendingReviewsCount} جديد` : ''})`,
+      label: `التقييمات (${reviews.length})`,
       icon: Star,
+      badge: pendingReviewsCount > 0 ? pendingReviewsCount : undefined,
+      badgeTone: 'amber',
     },
     { id: 'shipping', label: 'الشحن والكوبونات', icon: Truck },
     { id: 'operations', label: 'الفروع والخدمات', icon: MapPin },
@@ -1746,12 +2079,20 @@ export function AdminPage({
               <p className="text-xs font-semibold text-amber-800">
                 لوحة تحكم {storeSettings.storeName}
               </p>
-              {liveSyncActive && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" />
-                  مباشر
-                </span>
-              )}
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                  liveSyncActive
+                    ? 'bg-emerald-50 text-emerald-800'
+                    : 'bg-amber-50 text-amber-800'
+                }`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    liveSyncActive ? 'bg-emerald-600 animate-pulse' : 'bg-amber-500'
+                  }`}
+                />
+                {liveSyncActive ? 'مباشر' : 'اتصال...'}
+              </span>
             </div>
             <p className="text-sm font-bold text-zinc-950 truncate">
               {user.displayName || 'مدير المتجر'}
@@ -1768,24 +2109,39 @@ export function AdminPage({
             {navTabs.map((tab) => {
               const Icon = tab.icon;
               const active = activeTab === tab.id;
+              const badgeClasses =
+                tab.badgeTone === 'red'
+                  ? 'bg-red-600 text-white'
+                  : tab.badgeTone === 'violet'
+                    ? 'bg-violet-600 text-white'
+                    : 'bg-amber-600 text-white';
               return (
                 <button
                   key={tab.id}
                   type="button"
                   onClick={() => setActiveTab(tab.id)}
-                  className={`flex items-center gap-2.5 rounded-lg px-3.5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 text-right ${
+                  className={`flex items-center justify-between gap-2 rounded-lg px-3.5 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 text-right ${
                     active
                       ? 'bg-zinc-900 text-white'
                       : 'text-zinc-700 hover:bg-zinc-100'
                   }`}
                 >
-                  <Icon
-                    className={`h-4 w-4 shrink-0 ${
-                      active ? 'text-amber-400' : 'text-zinc-500'
-                    }`}
-                    aria-hidden="true"
-                  />
-                  <span className="tabular-nums">{tab.label}</span>
+                  <span className="flex items-center gap-2.5">
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${
+                        active ? 'text-amber-400' : 'text-zinc-500'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span className="tabular-nums">{tab.label}</span>
+                  </span>
+                  {tab.badge ? (
+                    <span
+                      className={`inline-flex min-w-[20px] items-center justify-center rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${badgeClasses}`}
+                    >
+                      {tab.badge}
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -1874,6 +2230,37 @@ export function AdminPage({
                   مؤشرات فورية مباشرة من Firestore لجميع الطلبات والمخزون والحجوزات.
                 </p>
               </div>
+
+              <AdminLiveActivityPanel
+                orders={orders}
+                bookings={bookings}
+                inquiries={inquiries}
+                reviews={reviews}
+                aiChats={aiChats}
+                products={products}
+                categoriesCount={categories.length}
+                packagesCount={packages.length}
+                couponsCount={coupons.length}
+                shippingCount={shippingRates.length}
+                branchesCount={branches.length}
+                servicesCount={services.length}
+                analyticsDaysCount={dailyAnalytics.length}
+                channelStatus={channelStatus}
+                lastEventAt={lastEventAt}
+                alertPrefs={alertPrefs}
+                notificationPermission={notificationPermission}
+                onToggleSound={handleToggleSound}
+                onTestSound={handleTestSound}
+                onToggleBrowserNotifications={() => {
+                  void handleToggleBrowserNotifications();
+                }}
+                onJumpToTab={(tab, subTab) => {
+                  setActiveTab(tab);
+                  if (tab === 'bookings' && subTab) {
+                    setBookingsSubTab(subTab);
+                  }
+                }}
+              />
 
               <AdminAnalyticsPanel dailyDocs={dailyAnalytics} />
 

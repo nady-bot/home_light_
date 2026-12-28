@@ -758,6 +758,7 @@ export interface ProductReview {
   comment: string;
   approved: boolean;
   createdAt: string;
+  createdAtMs?: number;
 }
 
 export const STORE_WHATSAPP_NUMBER = '201104968989';

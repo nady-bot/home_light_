@@ -53,6 +53,7 @@ export type InquiryStatus = 'جديد' | 'تم الرد' | 'مغلق';
 export interface FirestoreOrder extends StoredOrder {
   status: OrderStatus;
   customerUid?: string | null;
+  createdAtMs?: number;
 }
 
 export interface OrderTrackingSummary {
@@ -75,6 +76,7 @@ export interface ServiceBookingRecord {
   notes: string;
   status: BookingStatus;
   createdAt: string;
+  createdAtMs?: number;
 }
 
 export interface ContactInquiryRecord {
@@ -84,6 +86,7 @@ export interface ContactInquiryRecord {
   message: string;
   status: InquiryStatus;
   createdAt: string;
+  createdAtMs?: number;
 }
 
 export interface AdminRecord {
@@ -91,6 +94,7 @@ export interface AdminRecord {
   email: string;
   note: string;
   createdAt: string;
+  createdAtMs?: number;
 }
 
 export interface AdminEmailRecord {
@@ -98,6 +102,7 @@ export interface AdminEmailRecord {
   note: string;
   addedBy: string;
   createdAt: string;
+  createdAtMs?: number;
 }
 
 export interface CouponValidationResult {
@@ -154,6 +159,22 @@ function formatTimestampDate(value: unknown): string {
     return value.slice(0, 10);
   }
   return new Date().toISOString().slice(0, 10);
+}
+
+function timestampToMs(value: unknown): number {
+  if (
+    value &&
+    typeof value === 'object' &&
+    'toDate' in value &&
+    typeof (value as Timestamp).toDate === 'function'
+  ) {
+    return (value as Timestamp).toDate().getTime();
+  }
+  if (typeof value === 'string') {
+    const parsed = Date.parse(value);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return Date.now();
 }
 
 export function getCategoryLabel(
@@ -2089,7 +2110,7 @@ export async function saveStoreSettingsToFirestore(
   }
 }
 
-// --- Real-time Admin Subscriptions (orders & bookings) ---
+// --- Real-time Admin Subscriptions (all collections) ---
 export function subscribeToAllOrders(
   onUpdate: (orders: FirestoreOrder[]) => void,
   onError?: (err: unknown) => void
@@ -2106,6 +2127,7 @@ export function subscribeToAllOrders(
             orderNumber: String(data.orderNumber ?? d.id),
             customerUid: data.customerUid ? String(data.customerUid) : null,
             createdAt: formatTimestampDate(data.createdAt),
+            createdAtMs: timestampToMs(data.createdAt),
             customerName: String(data.customerName ?? ''),
             phone: String(data.phone ?? ''),
             governorate: String(data.governorate ?? ''),
@@ -2126,7 +2148,7 @@ export function subscribeToAllOrders(
             items: Array.isArray(data.items) ? data.items : [],
           };
         })
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
       onUpdate(items);
     },
     (error) => {
@@ -2158,10 +2180,453 @@ export function subscribeToAllBookings(
             notes: String(data.notes ?? ''),
             status: (data.status as BookingStatus) ?? 'جديد',
             createdAt: formatTimestampDate(data.createdAt),
+            createdAtMs: timestampToMs(data.createdAt),
           };
         })
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+        .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
       onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToAllInquiries(
+  onUpdate: (inquiries: ContactInquiryRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'inquiries'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            name: String(data.name ?? ''),
+            phone: String(data.phone ?? ''),
+            message: String(data.message ?? ''),
+            status: (data.status as InquiryStatus) ?? 'جديد',
+            createdAt: formatTimestampDate(data.createdAt),
+            createdAtMs: timestampToMs(data.createdAt),
+          };
+        })
+        .sort((a, b) => (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0));
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToAllReviews(
+  onUpdate: (reviews: ProductReview[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'reviews'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            productId: String(data.productId ?? ''),
+            productName: String(data.productName ?? ''),
+            authorName: String(data.authorName ?? ''),
+            rating: Math.max(1, Math.min(5, Number(data.rating ?? 5))),
+            comment: String(data.comment ?? ''),
+            approved: Boolean(data.approved),
+            createdAt: formatTimestampDate(data.createdAt),
+            createdAtMs: timestampToMs(data.createdAt),
+          };
+        })
+        .sort(
+          (a, b) =>
+            Number(a.approved) - Number(b.approved) ||
+            (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0)
+        );
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToAllCoupons(
+  onUpdate: (coupons: CouponCode[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'coupons'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          code: String(data.code ?? d.id),
+          type: (data.type as CouponCode['type']) ?? 'fixed',
+          value: Number(data.value ?? 0),
+          minOrder: Number(data.minOrder ?? 0),
+          active: Boolean(data.active),
+          description: String(data.description ?? ''),
+          expiresAt:
+            typeof data.expiresAt === 'string' && data.expiresAt.trim()
+              ? data.expiresAt.trim().slice(0, 10)
+              : undefined,
+          usageLimit:
+            typeof data.usageLimit === 'number' && data.usageLimit > 0
+              ? Math.floor(data.usageLimit)
+              : undefined,
+          usedCount:
+            typeof data.usedCount === 'number' && data.usedCount >= 0
+              ? Math.floor(data.usedCount)
+              : 0,
+        };
+      });
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToAllAdmins(
+  onUpdate: (admins: AdminRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'admins'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          uid: String(data.uid ?? d.id),
+          email: String(data.email ?? ''),
+          note: String(data.note ?? ''),
+          createdAt: formatTimestampDate(data.createdAt),
+          createdAtMs: timestampToMs(data.createdAt),
+        };
+      });
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToAllAdminEmails(
+  onUpdate: (emails: AdminEmailRecord[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'adminEmails'), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            email: String(data.email ?? d.id).toLowerCase(),
+            note: String(data.note ?? ''),
+            addedBy: String(data.addedBy ?? ''),
+            createdAt: formatTimestampDate(data.createdAt),
+            createdAtMs: timestampToMs(data.createdAt),
+          };
+        })
+        .sort((a, b) => a.email.localeCompare(b.email));
+      onUpdate(items);
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStoreProducts(
+  onUpdate: (result: { items: Product[]; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'products'), where('price', '>', 0), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onUpdate({ items: PRODUCTS, fromFirestore: false });
+        return;
+      }
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        const stockQuantity =
+          typeof data.stockQuantity === 'number' ? data.stockQuantity : undefined;
+        return {
+          id: String(data.id ?? d.id),
+          sku: String(data.sku ?? ''),
+          name: String(data.name ?? ''),
+          category: data.category as CategoryId,
+          categoryLabel: String(data.categoryLabel ?? ''),
+          price: Number(data.price ?? 0),
+          oldPrice:
+            typeof data.oldPrice === 'number' && data.oldPrice > 0
+              ? data.oldPrice
+              : undefined,
+          shortSpec: String(data.shortSpec ?? ''),
+          description: String(data.description ?? ''),
+          warranty: String(data.warranty ?? ''),
+          inStock:
+            stockQuantity !== undefined
+              ? Boolean(data.inStock) && stockQuantity > 0
+              : Boolean(data.inStock),
+          stockQuantity,
+          featured: Boolean(data.featured),
+          variants: Array.isArray(data.variants)
+            ? data.variants.map(String)
+            : ['قياسي'],
+          specs: Array.isArray(data.specs)
+            ? data.specs.map((s: { label?: unknown; value?: unknown }) => ({
+                label: String(s?.label ?? ''),
+                value: String(s?.value ?? ''),
+              }))
+            : [],
+          visual: (data.visual as Product['visual']) ?? {
+            type: 'photo',
+            src: '/src/assets/images/homelite_cat_lighting_1797575638872.jpg',
+          },
+          galleryImages: Array.isArray(data.galleryImages)
+            ? data.galleryImages.map(String).filter(Boolean).slice(0, 5)
+            : undefined,
+        };
+      });
+      onUpdate({ items, fromFirestore: true });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStoreCategories(
+  onUpdate: (result: { items: CategoryInfo[]; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'categories'), where('name', '>=', ''), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onUpdate({ items: CATEGORIES, fromFirestore: false });
+        return;
+      }
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id ?? d.id),
+          name: String(data.name ?? ''),
+          subtitle: String(data.subtitle ?? ''),
+          image: String(
+            data.image ?? '/src/assets/images/homelite_cat_lighting_1797575638872.jpg'
+          ),
+          alt: String(data.alt ?? data.name ?? ''),
+        };
+      });
+      onUpdate({ items, fromFirestore: true });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStorePackages(
+  onUpdate: (result: { items: HomePackage[]; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'packages'), where('price', '>', 0), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onUpdate({ items: PACKAGES, fromFirestore: false });
+        return;
+      }
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id ?? d.id),
+          name: String(data.name ?? ''),
+          areaLabel: String(data.areaLabel ?? ''),
+          description: String(data.description ?? ''),
+          price: Number(data.price ?? 0),
+          regularPrice: Number(data.regularPrice ?? 0),
+          items: Array.isArray(data.items) ? data.items.map(String) : [],
+          warranty: String(data.warranty ?? ''),
+          productIdToAdd: String(data.productIdToAdd ?? 'p-brass-pendant'),
+        };
+      });
+      onUpdate({ items, fromFirestore: true });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStoreShippingRates(
+  onUpdate: (result: { items: ShippingRate[]; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'shippingRates'), where('fee', '>=', 0), limit(50));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onUpdate({ items: SHIPPING_RATES, fromFirestore: false });
+        return;
+      }
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            governorate: String(data.governorate ?? ''),
+            fee: Number(data.fee ?? 0),
+            freeThreshold: Number(data.freeThreshold ?? 3000),
+            estimatedDays: String(data.estimatedDays ?? '48 ساعة'),
+          };
+        })
+        .sort((a, b) => a.fee - b.fee);
+      onUpdate({ items, fromFirestore: true });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStoreBranches(
+  onUpdate: (result: { items: BranchInfo[]; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(collection(db, 'branches'), where('name', '>=', ''), limit(30));
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onUpdate({ items: BRANCHES, fromFirestore: false });
+        return;
+      }
+      const items = snap.docs.map((d) => {
+        const data = d.data();
+        return {
+          id: String(data.id ?? d.id),
+          city: String(data.city ?? ''),
+          name: String(data.name ?? ''),
+          address: String(data.address ?? ''),
+          hours: String(data.hours ?? ''),
+          phone: String(data.phone ?? ''),
+        };
+      });
+      onUpdate({ items, fromFirestore: true });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStoreServices(
+  onUpdate: (result: { items: ServiceItem[]; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  const q = query(
+    collection(db, 'services'),
+    where('startingPrice', '>=', 0),
+    limit(30)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      if (snap.empty) {
+        onUpdate({ items: SERVICES, fromFirestore: false });
+        return;
+      }
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data();
+          return {
+            id: String(data.id ?? d.id),
+            number: String(data.number ?? '01'),
+            title: String(data.title ?? ''),
+            summary: String(data.summary ?? ''),
+            duration: String(data.duration ?? ''),
+            startingPrice: Number(data.startingPrice ?? 0),
+            deliverables: Array.isArray(data.deliverables)
+              ? data.deliverables.map(String)
+              : [],
+          };
+        })
+        .sort((a, b) => a.number.localeCompare(b.number));
+      onUpdate({ items, fromFirestore: true });
+    },
+    (error) => {
+      if (onError) onError(error);
+    }
+  );
+}
+
+export function subscribeToStoreSettings(
+  onUpdate: (result: { settings: StoreSettings; fromFirestore: boolean }) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, 'storeSettings', 'main'),
+    (snap) => {
+      if (!snap.exists()) {
+        onUpdate({ settings: DEFAULT_STORE_SETTINGS, fromFirestore: false });
+        return;
+      }
+      const d = snap.data();
+      onUpdate({
+        settings: {
+          storeName: String(d.storeName ?? DEFAULT_STORE_SETTINGS.storeName),
+          tagline: String(d.tagline ?? DEFAULT_STORE_SETTINGS.tagline),
+          phonePrimary: String(d.phonePrimary ?? DEFAULT_STORE_SETTINGS.phonePrimary),
+          phoneSecondary: String(
+            d.phoneSecondary ?? DEFAULT_STORE_SETTINGS.phoneSecondary
+          ),
+          whatsappNumber: String(
+            d.whatsappNumber ?? DEFAULT_STORE_SETTINGS.whatsappNumber
+          ),
+          address: String(d.address ?? DEFAULT_STORE_SETTINGS.address),
+          workingHours: String(d.workingHours ?? DEFAULT_STORE_SETTINGS.workingHours),
+          freeShippingThreshold: Number(
+            d.freeShippingThreshold ?? DEFAULT_STORE_SETTINGS.freeShippingThreshold
+          ),
+          announcementEnabled: Boolean(
+            d.announcementEnabled ?? DEFAULT_STORE_SETTINGS.announcementEnabled
+          ),
+          announcementText: String(
+            d.announcementText ?? DEFAULT_STORE_SETTINGS.announcementText
+          ),
+          announcementLink: String(
+            d.announcementLink ?? DEFAULT_STORE_SETTINGS.announcementLink
+          ),
+          heroTitle: String(d.heroTitle ?? DEFAULT_STORE_SETTINGS.heroTitle),
+          heroSubtitle: String(d.heroSubtitle ?? DEFAULT_STORE_SETTINGS.heroSubtitle),
+          heroImage: String(d.heroImage ?? DEFAULT_STORE_SETTINGS.heroImage),
+          gaMeasurementId: String(d.gaMeasurementId ?? ''),
+          metaPixelId: String(d.metaPixelId ?? ''),
+        },
+        fromFirestore: true,
+      });
     },
     (error) => {
       if (onError) onError(error);
